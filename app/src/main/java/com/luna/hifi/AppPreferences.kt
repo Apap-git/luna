@@ -1,0 +1,85 @@
+package com.luna.hifi
+
+import android.content.Context
+
+/** Persisted choices from the approved product brief. */
+class AppPreferences(context: Context) {
+    enum class Quality { ASK_EACH_TIME, FLAC_WHEN_AVAILABLE, SOURCE_BEST_AVAILABLE }
+    enum class AccountMode { LOCAL_ONLY, CLOUD_SYNC, HYBRID }
+
+    private val prefs = context.getSharedPreferences("luna_preferences", Context.MODE_PRIVATE).also {
+        if (!it.contains("account")) it.edit().putString("account", AccountMode.HYBRID.name).apply()
+    }
+
+    private fun save(key: String, value: String) {
+        prefs.edit().putString(key, value).putLong("last_local_change", System.currentTimeMillis()).apply()
+    }
+    private fun save(key: String, value: Boolean) {
+        prefs.edit().putBoolean(key, value).putLong("last_local_change", System.currentTimeMillis()).apply()
+    }
+
+    var quality: Quality
+        get() = runCatching { Quality.valueOf(prefs.getString("quality", Quality.ASK_EACH_TIME.name)!!) }
+            .getOrDefault(Quality.ASK_EACH_TIME)
+        set(value) = save("quality", value.name)
+
+    var accountMode: AccountMode
+        get() = runCatching { AccountMode.valueOf(prefs.getString("account", AccountMode.HYBRID.name)!!) }
+            .getOrDefault(AccountMode.HYBRID)
+        set(value) = save("account", value.name)
+
+    var audioLabEnabled: Boolean
+        get() = prefs.getBoolean("audio_lab", true)
+        set(value) = save("audio_lab", value)
+
+    var jamendoClientId: String
+        get() = prefs.getString("jamendo_client_id", "").orEmpty()
+        set(value) { prefs.edit().putString("jamendo_client_id", value.trim()).apply() }
+
+    var localProfileName: String
+        get() = prefs.getString("profile_name", "Локальный профиль").orEmpty()
+        set(value) = save("profile_name", value.trim().ifBlank { "Локальный профиль" })
+
+    var includeJamendo: Boolean
+        get() = prefs.getBoolean("source_jamendo", true)
+        set(value) = save("source_jamendo", value)
+
+    var includeInternetArchive: Boolean
+        get() = prefs.getBoolean("source_archive", true)
+        set(value) = save("source_archive", value)
+
+    var includeWikimedia: Boolean
+        get() = prefs.getBoolean("source_wikimedia", true)
+        set(value) = save("source_wikimedia", value)
+
+    val lastLocalChange: Long
+        get() = prefs.getLong("last_local_change", 0L)
+
+    /** Records that the cloud copy now matches this device, so the next sync does not re-download it. */
+    fun markSynced(timestamp: Long) {
+        prefs.edit().putLong("last_local_change", timestamp).apply()
+    }
+
+    /** Applies one remote snapshot and marks its timestamp as the latest synced version. */
+    fun applyCloudSnapshot(json: org.json.JSONObject, cloudUpdatedAt: Long) {
+        prefs.edit()
+            .putString("profile_name", json.optString("profile_name", localProfileName))
+            .putString("quality", json.optString("quality", quality.name))
+            .putBoolean("audio_lab", json.optBoolean("audio_lab_enabled", audioLabEnabled))
+            .putBoolean("source_jamendo", json.optBoolean("include_jamendo", includeJamendo))
+            .putBoolean("source_archive", json.optBoolean("include_archive", includeInternetArchive))
+            .putBoolean("source_wikimedia", json.optBoolean("include_wikimedia", includeWikimedia))
+            .putLong("last_local_change", cloudUpdatedAt)
+            .apply()
+    }
+
+    fun toCloudSnapshot(userId: String, updatedAt: Long): org.json.JSONObject = org.json.JSONObject()
+        .put("user_id", userId)
+        .put("profile_name", localProfileName)
+        .put("quality", quality.name)
+        .put("audio_lab_enabled", audioLabEnabled)
+        .put("include_jamendo", includeJamendo)
+        .put("include_archive", includeInternetArchive)
+        .put("include_wikimedia", includeWikimedia)
+        .put("updated_at", updatedAt)
+}

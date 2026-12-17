@@ -31,6 +31,8 @@ jobs:
           gradle-version: '8.13'
 
       - name: Run unit tests, lint and assemble debug APK
+        env:
+          JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
         run: gradle testDebugUnitTest lintDebug assembleDebug
 
       - name: Upload APK

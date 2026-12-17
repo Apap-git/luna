@@ -49,7 +49,9 @@ fun SettingsScreen(context: android.content.Context) {
     var includeJamendo by remember { mutableStateOf(preferences.includeJamendo) }
     var includeArchive by remember { mutableStateOf(preferences.includeInternetArchive) }
     var includeWikimedia by remember { mutableStateOf(preferences.includeWikimedia) }
-    var jamendoClientId by remember { mutableStateOf(preferences.jamendoClientId) }
+    var includeAudius by remember { mutableStateOf(preferences.includeAudius) }
+    var includeCcMixter by remember { mutableStateOf(preferences.includeCcMixter) }
+    var jamendoClientId by remember { mutableStateOf(preferences.customJamendoClientId) }
     var audioLabEnabled by remember { mutableStateOf(preferences.audioLabEnabled) }
     val cloud = remember { SupabaseCloudSync(context) }
     var projectUrl by remember { mutableStateOf(cloud.projectUrl()) }
@@ -73,6 +75,8 @@ fun SettingsScreen(context: android.content.Context) {
                 includeJamendo = preferences.includeJamendo
                 includeArchive = preferences.includeInternetArchive
                 includeWikimedia = preferences.includeWikimedia
+                includeAudius = preferences.includeAudius
+                includeCcMixter = preferences.includeCcMixter
                 audioLabEnabled = preferences.audioLabEnabled
             }
             catch (e: Exception) { cloudMessage = e.message ?: "Ошибка облачного аккаунта." }
@@ -110,8 +114,14 @@ fun SettingsScreen(context: android.content.Context) {
         SettingsCard {
             Text("ИСТОЧНИКИ МУЗЫКИ", color = SettingsMuted, fontSize = 10.sp, letterSpacing = 1.3.sp)
             Text("Включены все подключённые каталоги. Это не означает буквально весь интернет: каждый сайт требует собственного API и разрешений.", color = SettingsMuted, fontSize = 11.sp, lineHeight = 15.sp)
-            SourceSwitch("Jamendo", "Музыка независимых исполнителей; нужен client_id", includeJamendo) {
+            SourceSwitch("Jamendo", "Независимые исполнители; использует встроенный ключ или свой client_id", includeJamendo) {
                 includeJamendo = it; preferences.includeJamendo = it
+            }
+            SourceSwitch("Audius", "Открытая музыкальная платформа без ключа API", includeAudius) {
+                includeAudius = it; preferences.includeAudius = it
+            }
+            SourceSwitch("ccMixter", "Ремиксы и треки под лицензией Creative Commons", includeCcMixter) {
+                includeCcMixter = it; preferences.includeCcMixter = it
             }
             SourceSwitch("Internet Archive", "Архивные записи с заявленной CC / Public Domain лицензией", includeArchive) {
                 includeArchive = it; preferences.includeInternetArchive = it
@@ -121,9 +131,9 @@ fun SettingsScreen(context: android.content.Context) {
             }
             OutlinedTextField(
                 value = jamendoClientId,
-                onValueChange = { jamendoClientId = it; preferences.jamendoClientId = it },
+                onValueChange = { jamendoClientId = it; preferences.customJamendoClientId = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Jamendo client_id") },
+                label = { Text("Свой Jamendo client_id (необязательно)") },
                 singleLine = true
             )
         }

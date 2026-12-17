@@ -14,10 +14,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,7 +45,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -67,12 +81,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -91,6 +113,7 @@ import androidx.media3.session.SessionToken
 import coil.compose.AsyncImage
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -193,6 +216,8 @@ private fun LunaApp(context: Context, controller: MediaController?) {
     var snapshot by remember { mutableStateOf(PlayerSnapshot()) }
     var audioSessionId by remember { mutableIntStateOf(0) }
     var audioFormatInfo by remember { mutableStateOf(AudioFormatInfo.load(context)) }
+    val libraryListState = rememberLazyListState()
+    val discoverState = remember { DiscoverScreenState() }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -285,62 +310,86 @@ private fun LunaApp(context: Context, controller: MediaController?) {
                 }
             }
 
-            if (showNowPlaying) {
-                NowPlayingScreen(
-                    snapshot = snapshot,
-                    track = currentTrack,
-                    controller = controller,
-                    audioSessionId = audioSessionId,
-                    context = context,
-                    onBack = { showNowPlaying = false }
-                )
-            } else if (showDiscover) {
-                DiscoverScreen(
-                    context = context,
-                    controller = controller,
-                    onTrackStarted = { showNowPlaying = true }
-                )
-            } else if (showAudioLab) {
-                if (AppPreferences(context).audioLabEnabled) {
-                    AudioLabScreen(audioSessionId = audioSessionId, formatInfo = audioFormatInfo)
-                } else {
-                    Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.Center) {
-                        Text("Audio Lab выключен в настройках.", color = MainText)
-                    }
-                }
-            } else if (showSettings) {
-                SettingsScreen(context)
-            } else if (!hasPermission) {
-                PermissionPanel(
-                    onGrant = {
-                        val permission = audioPermission()
-                        permissionLauncher.launch(permission)
-                    }
-                )
-            } else {
-                LibraryScreen(
-                    tracks = filteredTracks,
-                    totalTracks = tracks.size,
-                    search = search,
-                    onSearchChange = { search = it },
-                    controllerReady = controller != null,
-                    onTrackClick = { index ->
-                        val queue = filteredTracks.map { it.toMediaItem() }
-                        controller?.setMediaItems(queue, index, C.TIME_UNSET)
-                        controller?.prepare()
-                        controller?.play()
-                        showNowPlaying = true
-                    }
-                )
-            }
+            // место под плавающую капсулу мини-плеера (чтобы низ экранов не прятался под ней)
+            val miniPlayerSpace = if (snapshot.hasMedia) 84.dp else 0.dp
 
-            AnimatedVisibility(visible = snapshot.hasMedia && !showNowPlaying) {
-                MiniPlayer(
-                    snapshot = snapshot,
-                    track = currentTrack,
-                    controller = controller,
-                    onOpen = { showNowPlaying = true }
-                )
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (showNowPlaying) {
+                    NowPlayingScreen(
+                        snapshot = snapshot,
+                        track = currentTrack,
+                        controller = controller,
+                        audioSessionId = audioSessionId,
+                        context = context,
+                        onBack = { showNowPlaying = false }
+                    )
+                } else if (showDiscover) {
+                    Box(Modifier.fillMaxSize().padding(bottom = miniPlayerSpace)) {
+                        DiscoverScreen(
+                            context = context,
+                            controller = controller,
+                            state = discoverState,
+                            onTrackStarted = { showNowPlaying = true }
+                        )
+                    }
+                } else if (showAudioLab) {
+                    Box(Modifier.fillMaxSize().padding(bottom = miniPlayerSpace)) {
+                        if (AppPreferences(context).audioLabEnabled) {
+                            AudioLabScreen(audioSessionId = audioSessionId, formatInfo = audioFormatInfo)
+                        } else {
+                            Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.Center) {
+                                Text("Audio Lab выключен в настройках.", color = MainText)
+                            }
+                        }
+                    }
+                } else if (showSettings) {
+                    Box(Modifier.fillMaxSize().padding(bottom = miniPlayerSpace)) {
+                        SettingsScreen(context)
+                    }
+                } else if (!hasPermission) {
+                    PermissionPanel(
+                        onGrant = {
+                            val permission = audioPermission()
+                            permissionLauncher.launch(permission)
+                        }
+                    )
+                } else {
+                    LibraryScreen(
+                        tracks = filteredTracks,
+                        totalTracks = tracks.size,
+                        search = search,
+                        onSearchChange = { search = it },
+                        listState = libraryListState,
+                        bottomPadding = if (snapshot.hasMedia) 92.dp else 18.dp,
+                        controllerReady = controller != null,
+                        onTrackClick = { index ->
+                            val queue = filteredTracks.map { it.toMediaItem() }
+                            controller?.setMediaItems(queue, index, C.TIME_UNSET)
+                            controller?.prepare()
+                            controller?.play()
+                            showNowPlaying = true
+                        }
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = snapshot.hasMedia && !showNowPlaying,
+                    enter = slideInVertically(
+                        animationSpec = spring(
+                            dampingRatio = 0.75f,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
+                    MiniPlayer(
+                        snapshot = snapshot,
+                        track = currentTrack,
+                        controller = controller,
+                        onOpen = { showNowPlaying = true }
+                    )
+                }
             }
         }
     }
@@ -506,6 +555,8 @@ private fun LibraryScreen(
     totalTracks: Int,
     search: String,
     onSearchChange: (String) -> Unit,
+    listState: LazyListState,
+    bottomPadding: androidx.compose.ui.unit.Dp,
     controllerReady: Boolean,
     onTrackClick: (Int) -> Unit
 ) {
@@ -545,8 +596,9 @@ private fun LibraryScreen(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 18.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
@@ -609,34 +661,104 @@ private fun MiniPlayer(
     controller: MediaController?,
     onOpen: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth().background(Panel).clickable(onClick = onOpen)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(PanelLight))
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AlbumArt(snapshot.artworkUri ?: track?.artworkUri, Modifier.size(43.dp))
-            Spacer(Modifier.width(11.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(snapshot.title, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(snapshot.artist, color = MutedText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val angle = remember { Animatable(0f) }
+    LaunchedEffect(snapshot.isPlaying) {
+        if (snapshot.isPlaying) {
+            while (isActive) {
+                val target = angle.value + 360f
+                angle.animateTo(
+                    targetValue = target,
+                    animationSpec = tween(durationMillis = 12000, easing = LinearEasing)
+                )
             }
-            IconButton(onClick = {
-                controller?.let { if (it.isPlaying) it.pause() else it.play() }
-            }) {
+        }
+    }
+
+    val targetProgress = if (snapshot.durationMs > 0) {
+        (snapshot.positionMs.toFloat() / snapshot.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val animProgress by animateFloatAsState(targetValue = targetProgress, label = "miniProgress")
+    val artUri = snapshot.artworkUri ?: track?.artworkUri
+
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .fillMaxWidth()
+            .height(64.dp)
+            .clip(RoundedCornerShape(32.dp))
+            .background(Color(0xFF1A1F2B))
+            .border(1.dp, PanelLight, RoundedCornerShape(32.dp))
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .rotate(angle.value)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Color(0xFF273447), Color(0xFF111820))))
+                .border(2.dp, Accent, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (artUri != null) {
+                AsyncImage(
+                    model = artUri,
+                    contentDescription = "Обложка альбома",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Icon(Icons.Filled.MusicNote, contentDescription = null, tint = Accent, modifier = Modifier.size(22.dp))
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp)
+        ) {
+            Text(
+                snapshot.title,
+                color = MainText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                snapshot.artist,
+                color = MutedText,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
+                progress = { animProgress },
+                modifier = Modifier.fillMaxSize(),
+                color = Accent,
+                trackColor = Color.White.copy(alpha = 0.14f),
+                strokeWidth = 2.5.dp
+            )
+            IconButton(
+                onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
+                modifier = Modifier.size(36.dp)
+            ) {
                 Icon(
                     if (snapshot.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription = "Play/Pause",
-                    tint = Accent
+                    tint = MainText,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            IconButton(onClick = { controller?.seekToNextMediaItem() }) {
-                Icon(Icons.Filled.SkipNext, contentDescription = "Следующий трек", tint = MainText)
-            }
         }
-        val fraction = if (snapshot.durationMs > 0) snapshot.positionMs.toFloat() / snapshot.durationMs.toFloat() else 0f
-        Box(Modifier.fillMaxWidth().height(2.dp).background(PanelLight)) {
-            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(2.dp).background(Accent))
+
+        IconButton(onClick = { controller?.seekToNextMediaItem() }) {
+            Icon(Icons.Filled.SkipNext, contentDescription = "Следующий трек", tint = MainText)
         }
     }
 }
@@ -655,6 +777,18 @@ private fun NowPlayingScreen(
     var lyrics by remember { mutableStateOf<LyricsResult?>(null) }
     var lyricsLoading by remember { mutableStateOf(false) }
     var lyricsError by remember { mutableStateOf<String?>(null) }
+    val lyricsListState = rememberLazyListState()
+    var manualScrollPauseUntil by remember { mutableLongStateOf(0L) }
+    val lyricsNestedScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    manualScrollPauseUntil = System.currentTimeMillis() + 3500L
+                }
+                return Offset.Zero
+            }
+        }
+    }
     if (showEqualizer) {
         BackHandler { showEqualizer = false }
         EqualizerScreen(audioSessionId = audioSessionId, onBack = { showEqualizer = false })
@@ -663,6 +797,7 @@ private fun NowPlayingScreen(
 
     LaunchedEffect(showLyrics, snapshot.title, snapshot.artist, snapshot.durationMs) {
         if (showLyrics) {
+            manualScrollPauseUntil = 0L
             lyricsLoading = true
             lyricsError = null
             lyrics = try {
@@ -699,29 +834,72 @@ private fun NowPlayingScreen(
         }
 
         if (showLyrics) {
-            val activeLine = lyrics?.lines?.indexOfLast { it.timeMs <= snapshot.positionMs } ?: -1
+            val syncedLines = lyrics?.lines.orEmpty()
+            val activeLine = if (syncedLines.isNotEmpty()) {
+                syncedLines.indexOfLast { it.timeMs <= snapshot.positionMs }
+            } else -1
+
+            // Новый текст (другой трек) начинаем показывать с самого верха.
+            LaunchedEffect(lyrics) { lyricsListState.scrollToItem(0) }
+
+            LaunchedEffect(activeLine, syncedLines.size, showLyrics) {
+                if (!showLyrics || syncedLines.isEmpty() || activeLine < 0) return@LaunchedEffect
+
+                // Пока пользователь листает руками, ждём. Пауза продлевается при каждом касании,
+                // а когда истекла, текст сам возвращается к текущей строке (не ждёт следующей).
+                while (true) {
+                    val wait = manualScrollPauseUntil - System.currentTimeMillis()
+                    if (wait <= 0L) break
+                    delay(wait)
+                }
+
+                // Ждём, пока список реально измерен (при первом показе лирики размер ещё 0).
+                snapshotFlow { lyricsListState.layoutInfo.viewportSize.height }.first { it > 0 }
+                // Активная строка становится крупнее: даём два кадра, чтобы размер обновился.
+                withFrameNanos { }
+                withFrameNanos { }
+
+                val info = lyricsListState.layoutInfo
+                val visible = info.visibleItemsInfo
+                val itemH = visible.firstOrNull { it.index == activeLine }?.size
+                    ?: if (visible.isNotEmpty()) visible.sumOf { it.size } / visible.size else 0
+                // Центр окна с учётом отступов списка (contentPadding).
+                val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
+                lyricsListState.animateScrollToItem(activeLine, scrollOffset = -(center - itemH / 2))
+            }
+
             Text("СИНХРОНИЗИРОВАННЫЙ ТЕКСТ", color = MutedText, fontSize = 10.sp, letterSpacing = 1.5.sp)
+            Spacer(Modifier.height(6.dp))
             when {
                 lyricsLoading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Accent)
                 }
-                lyrics?.lines?.isNotEmpty() == true -> LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    contentPadding = PaddingValues(vertical = 24.dp)
-                ) {
-                    itemsIndexed(lyrics!!.lines) { index, line ->
-                        Text(
-                            line.text.ifBlank { "♪" },
-                            color = if (index == activeLine) Accent else MutedText,
-                            fontSize = if (index == activeLine) 21.sp else 16.sp,
-                            fontWeight = if (index == activeLine) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { controller?.seekTo(line.timeMs) }
-                                .padding(vertical = 10.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
+                syncedLines.isNotEmpty() -> BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    LazyColumn(
+                        state = lyricsListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(lyricsNestedScroll),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        // отступ в половину высоты окна: так любая строка, даже первая и последняя, может встать по центру
+                        contentPadding = PaddingValues(vertical = maxHeight / 2)
+                    ) {
+                        itemsIndexed(syncedLines) { index, line ->
+                            Text(
+                                line.text.ifBlank { "♪" },
+                                color = if (index == activeLine) Accent else MutedText,
+                                fontSize = if (index == activeLine) 21.sp else 16.sp,
+                                fontWeight = if (index == activeLine) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        manualScrollPauseUntil = 0L
+                                        controller?.seekTo(line.timeMs)
+                                    }
+                                    .padding(vertical = 10.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
                     }
                 }
                 lyrics?.plainLyrics != null -> LazyColumn(
@@ -734,6 +912,7 @@ private fun NowPlayingScreen(
                     Text(lyricsError ?: "Текст пока недоступен", color = MutedText)
                 }
             }
+            Spacer(Modifier.height(10.dp))
         } else {
             Spacer(Modifier.weight(0.5f))
             AlbumArt(snapshot.artworkUri ?: track?.artworkUri, Modifier.fillMaxWidth(0.82f).aspectRatio(1f))
@@ -806,7 +985,11 @@ private fun NowPlayingScreen(
             }
         }
 
-        Spacer(Modifier.weight(0.7f))
+        if (showLyrics) {
+            Spacer(Modifier.height(12.dp))
+        } else {
+            Spacer(Modifier.weight(0.7f))
+        }
     }
 }
 

@@ -32,9 +32,15 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean("audio_lab", true)
         set(value) = save("audio_lab", value)
 
-    var jamendoClientId: String
+    /** Ключ, который пользователь ввёл сам в настройках (может быть пустым). */
+    var customJamendoClientId: String
         get() = prefs.getString("jamendo_client_id", "").orEmpty()
         set(value) { prefs.edit().putString("jamendo_client_id", value.trim()).apply() }
+
+    /** Итоговый ключ для запросов: свой, а если пусто, то вшитый при сборке. */
+    var jamendoClientId: String
+        get() = customJamendoClientId.ifBlank { BuildConfig.JAMENDO_CLIENT_ID }
+        set(value) { customJamendoClientId = value }
 
     var localProfileName: String
         get() = prefs.getString("profile_name", "Локальный профиль").orEmpty()
@@ -51,6 +57,14 @@ class AppPreferences(context: Context) {
     var includeWikimedia: Boolean
         get() = prefs.getBoolean("source_wikimedia", true)
         set(value) = save("source_wikimedia", value)
+
+    var includeAudius: Boolean
+        get() = prefs.getBoolean("source_audius", true)
+        set(value) = save("source_audius", value)
+
+    var includeCcMixter: Boolean
+        get() = prefs.getBoolean("source_ccmixter", true)
+        set(value) = save("source_ccmixter", value)
 
     val lastLocalChange: Long
         get() = prefs.getLong("last_local_change", 0L)
@@ -69,6 +83,8 @@ class AppPreferences(context: Context) {
             .putBoolean("source_jamendo", json.optBoolean("include_jamendo", includeJamendo))
             .putBoolean("source_archive", json.optBoolean("include_archive", includeInternetArchive))
             .putBoolean("source_wikimedia", json.optBoolean("include_wikimedia", includeWikimedia))
+            .putBoolean("source_audius", json.optBoolean("include_audius", includeAudius))
+            .putBoolean("source_ccmixter", json.optBoolean("include_ccmixter", includeCcMixter))
             .putLong("last_local_change", cloudUpdatedAt)
             .apply()
     }
@@ -81,5 +97,7 @@ class AppPreferences(context: Context) {
         .put("include_jamendo", includeJamendo)
         .put("include_archive", includeInternetArchive)
         .put("include_wikimedia", includeWikimedia)
+        .put("include_audius", includeAudius)
+        .put("include_ccmixter", includeCcMixter)
         .put("updated_at", updatedAt)
 }

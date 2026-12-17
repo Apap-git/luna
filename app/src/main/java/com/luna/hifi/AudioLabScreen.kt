@@ -33,10 +33,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,7 +47,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.log10
+import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.sqrt
 
@@ -62,7 +68,9 @@ fun AudioLabScreen(audioSessionId: Int, formatInfo: AudioFormatInfo) {
     }
     var showSpectrum by remember { mutableStateOf(true) }
     var spectrumAvailable by remember { mutableStateOf(false) }
-    var bars by remember { mutableStateOf(List(40) { 0.06f }) }
+    // bars: то, что рисуется (сглаживается каждый кадр); targetBars: последняя порция из анализатора
+    var bars by remember { mutableStateOf(List(SPECTRUM_BARS) { 0.04f }) }
+    val targetBars = remember { FloatArray(SPECTRUM_BARS) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { visualizerAllowed = it }
 
     val equalizer = remember(audioSessionId) { LunaEqualizer.obtain(context, audioSessionId) }
@@ -72,6 +80,7 @@ fun AudioLabScreen(audioSessionId: Int, formatInfo: AudioFormatInfo) {
             var allocated: Visualizer? = null
             val callbackActive = AtomicBoolean(true)
             val mainHandler = Handler(Looper.getMainLooper())
+            val analyzer = SpectrumAnalyzer(SPECTRUM_BARS)
             val attempt = runCatching {
                 Visualizer(audioSessionId).also { effect ->
                     allocated = effect
@@ -80,12 +89,12 @@ fun AudioLabScreen(audioSessionId: Int, formatInfo: AudioFormatInfo) {
                     val listenerStatus = effect.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
                         override fun onWaveFormDataCapture(visualizer: Visualizer, waveform: ByteArray, samplingRate: Int) = Unit
                         override fun onFftDataCapture(visualizer: Visualizer, fft: ByteArray, samplingRate: Int) {
-                            val latestBars = fftToBars(fft, 40)
+                            val latest = analyzer.process(fft, samplingRate)
                             mainHandler.post {
-                                if (callbackActive.get()) bars = latestBars
+                                if (callbackActive.get()) latest.copyInto(targetBars)
                             }
                         }
-                    }, (Visualizer.getMaxCaptureRate() / 2).coerceAtLeast(4_000), false, true)
+                    }, Visualizer.getMaxCaptureRate().coerceAtLeast(4_000), false, true)
                     check(listenerStatus == Visualizer.SUCCESS) { "Visualizer callback setup failed" }
                     check(effect.setEnabled(true) == Visualizer.SUCCESS) { "Visualizer is not available" }
                 }
@@ -104,8 +113,28 @@ fun AudioLabScreen(audioSessionId: Int, formatInfo: AudioFormatInfo) {
             }
         } else {
             spectrumAvailable = false
-            bars = List(40) { 0.04f }
+            targetBars.fill(0f)
+            bars = List(SPECTRUM_BARS) { 0.04f }
             onDispose { }
+        }
+    }
+
+    // Плавная отрисовка на каждом кадре: быстро вверх (атака), медленно вниз (спад).
+    LaunchedEffect(spectrumAvailable) {
+        if (!spectrumAvailable) return@LaunchedEffect
+        val current = FloatArray(SPECTRUM_BARS)
+        var lastNanos = 0L
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
+            lastNanos = now
+            val attack = 1f - exp(-dt / 0.035f)
+            val release = 1f - exp(-dt / 0.22f)
+            for (i in current.indices) {
+                val target = targetBars[i]
+                current[i] += (target - current[i]) * (if (target > current[i]) attack else release)
+            }
+            bars = current.toList()
         }
     }
 
@@ -225,19 +254,78 @@ private fun EqualizerPanel(equalizer: Equalizer?) {
     }
 }
 
-private fun fftToBars(fft: ByteArray, count: Int): List<Float> {
-    if (fft.size < 8) return List(count) { 0.04f }
-    val bins = fft.size / 2
-    return List(count) { bar ->
-        val start = ((bins - 1).toDouble().pow(bar.toDouble() / count)).toInt().coerceIn(1, bins - 1)
-        val end = ((bins - 1).toDouble().pow((bar + 1).toDouble() / count)).toInt().coerceIn(start + 1, bins)
-        var peak = 0.0
-        for (bin in start until end) {
-            val real = fft[bin * 2].toInt()
-            val imaginary = fft[bin * 2 + 1].toInt()
-            peak = maxOf(peak, sqrt((real * real + imaginary * imaginary).toDouble()))
+private const val SPECTRUM_BARS = 32
+
+/**
+ * Превращает «сырые» данные Visualizer.getFft в 32 полосы 45 Гц..16 кГц на логарифмической шкале.
+ * Что исправлено относительно старой версии:
+ *  - полосы считаются по реальным частотам (через sampleRate), а не по номерам бинов, поэтому нижние
+ *    полосы больше не повторяют одни и те же 1-3 бина (из-за этого слева был плоский «холм»);
+ *  - внутри полосы берётся средняя мощность, а не максимум: максимум по десяткам бинов шума
+ *    давал постоянно высокие правые столбики;
+ *  - у каждой полосы свой «пол» шума (адаптивный минимум), он вычитается, поэтому тишина и
+ *    8-битный шум Visualizer не рисуются как сигнал;
+ *  - лёгкий наклон +3 дБ/октаву от 200 Гц, иначе басы забивают всё остальное.
+ */
+private class SpectrumAnalyzer(private val count: Int) {
+    private val floorDb = FloatArray(count) { Float.NaN }
+    private var peakDb = -100f
+
+    fun process(fft: ByteArray, samplingRateMilliHz: Int): FloatArray {
+        val result = FloatArray(count)
+        if (fft.size < 8) return result
+        val bins = fft.size / 2
+        val sampleRate = (samplingRateMilliHz / 1000f).takeIf { it >= 8_000f } ?: 44_100f
+        val binHz = sampleRate / fft.size
+
+        // Уровень каждого бина в дБ относительно полной шкалы 8 бит. Бины 0 (DC и Найквист) пропускаем.
+        val db = FloatArray(bins) { -90f }
+        for (k in 1 until bins) {
+            val re = fft[2 * k].toInt()
+            val im = fft[2 * k + 1].toInt()
+            val magnitude = sqrt((re * re + im * im).toFloat()).coerceAtLeast(0.5f)
+            db[k] = 20f * log10(magnitude / 128f)
         }
-        ((20.0 * log10(peak.coerceAtLeast(1.0) / 128.0) + 42.0) / 42.0).toFloat().coerceIn(0.035f, 1f)
+
+        val fMin = 45f
+        val fMax = minOf(16_000f, sampleRate / 2f * 0.95f)
+        val band = FloatArray(count)
+        for (i in 0 until count) {
+            val f0 = fMin * (fMax / fMin).pow(i.toFloat() / count)
+            val f1 = fMin * (fMax / fMin).pow((i + 1).toFloat() / count)
+            val p0 = f0 / binHz
+            val p1 = f1 / binHz
+            var value: Float
+            if (p1 - p0 < 1f) {
+                // полоса уже одного бина: линейная интерполяция между соседними бинами
+                val center = (p0 + p1) / 2f
+                val lo = center.toInt().coerceIn(1, bins - 2)
+                val frac = (center - lo).coerceIn(0f, 1f)
+                value = db[lo] * (1f - frac) + db[lo + 1] * frac
+            } else {
+                // широкая полоса: средняя мощность по всем бинам внутри
+                val a = ceil(p0).toInt().coerceIn(1, bins - 1)
+                val b = floor(p1).toInt().coerceIn(a, bins - 1)
+                var power = 0f
+                for (k in a..b) power += 10f.pow(db[k] / 10f)
+                value = 10f * log10(power / (b - a + 1))
+            }
+            val centerHz = sqrt(f0 * f1)
+            value += (3f * log2(centerHz / 200f)).coerceAtLeast(0f)
+            band[i] = value
+        }
+
+        // Общий потолок медленно опускается, чтобы громкость трека не «залипала» на максимуме.
+        peakDb = maxOf(band.max(), peakDb - 0.3f)
+        for (i in 0 until count) {
+            val v = band[i]
+            val floor = floorDb[i]
+            // пол мгновенно уходит вниз к шуму и очень медленно ползёт вверх
+            floorDb[i] = if (floor.isNaN() || v < floor) v else floor + 0.03f
+            val range = (peakDb - floorDb[i]).coerceAtLeast(14f)
+            result[i] = ((v - floorDb[i] - 3f) / range).coerceIn(0f, 1f).pow(1.2f)
+        }
+        return result
     }
 }
 

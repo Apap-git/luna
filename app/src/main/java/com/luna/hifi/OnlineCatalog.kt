@@ -359,3 +359,188 @@ class InternetArchiveCatalogSource : MusicCatalogSource {
         )
     }
 }
+
+
+/** Audius public discovery API (no API key required). */
+class AudiusCatalogSource : MusicCatalogSource {
+    override val id = "audius"
+    override val displayName = "Audius"
+
+    private fun resolveHost(): String {
+        return runCatching {
+            val data = JSONObject(httpGet("https://api.audius.co")).optJSONArray("data")
+            val first = data?.optString(0).orEmpty()
+            if (first.startsWith("https://", ignoreCase = true)) first.trimEnd('/')
+            else "https://discoveryprovider.audius.co"
+        }.getOrDefault("https://discoveryprovider.audius.co")
+    }
+
+    override suspend fun search(query: String): List<OnlineTrack> {
+        val clean = query.trim()
+        if (clean.isBlank()) return emptyList()
+        val host = resolveHost()
+        val endpoint = "$host/v1/tracks/search?query=${URLEncoder.encode(clean, "UTF-8")}&app_name=LUNA-HiFi"
+        val data = JSONObject(httpGet(endpoint)).optJSONArray("data") ?: return emptyList()
+        return buildList {
+            for (i in 0 until data.length()) {
+                val item = data.optJSONObject(i) ?: continue
+                val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                if (!item.optBoolean("is_streamable", true) || item.optBoolean("is_stream_gated", false)) continue
+                val user = item.optJSONObject("user")
+                val artist = user?.optString("name")?.takeIf { it.isNotBlank() } ?: "Audius artist"
+                val title = item.optString("title").takeIf { it.isNotBlank() } ?: continue
+                val artworkObj = item.optJSONObject("artwork")
+                val artwork = artworkObj?.optString("480x480")?.takeIf { it.startsWith("https://", true) }
+                    ?: artworkObj?.optString("150x150")?.takeIf { it.startsWith("https://", true) }
+                val streamUrl = "$host/v1/tracks/${Uri.encode(id)}/stream?app_name=LUNA-HiFi"
+                val downloadable = item.optBoolean("is_downloadable", false) || item.optBoolean("downloadable", false)
+                val downloadUrl = if (downloadable) "$host/v1/tracks/${Uri.encode(id)}/download?app_name=LUNA-HiFi" else null
+                add(OnlineTrack(
+                    id = id,
+                    title = title,
+                    artist = artist,
+                    album = "Audius",
+                    durationSeconds = item.optInt("duration", 0),
+                    streamUrl = streamUrl,
+                    downloadUrl = downloadUrl,
+                    downloadAllowed = downloadable,
+                    artworkUrl = artwork,
+                    licenseUrl = null,
+                    source = displayName,
+                    sourceFormat = "MP3",
+                    fileExtension = "mp3",
+                    availableVariants = listOf(AudioVariant("MP3", streamUrl, "mp3", downloadUrl)),
+                    attribution = artist
+                ))
+            }
+        }
+    }
+}
+
+/** ccMixter public JSON query API (Creative Commons remixes and originals, no key required). */
+class CcMixterCatalogSource : MusicCatalogSource {
+    override val id = "ccmixter"
+    override val displayName = "ccMixter"
+
+    override suspend fun search(query: String): List<OnlineTrack> {
+        val clean = query.trim()
+        if (clean.isBlank()) return emptyList()
+        val endpoint = "https://ccmixter.org/api/query?format=json&limit=20&search=${URLEncoder.encode(clean, "UTF-8")}"
+        val array = org.json.JSONArray(httpGet(endpoint))
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val id = item.optString("upload_id").takeIf { it.isNotBlank() } ?: continue
+                val title = item.optString("upload_name").takeIf { it.isNotBlank() } ?: continue
+                val artist = item.optString("user_real_name").takeIf { it.isNotBlank() }
+                    ?: item.optString("user_name").takeIf { it.isNotBlank() }
+                    ?: "ccMixter artist"
+                val license = item.optString("license_url").takeIf { it.startsWith("http", ignoreCase = true) }
+                val files = item.optJSONArray("files") ?: continue
+                val variants = mutableListOf<AudioVariant>()
+                for (f in 0 until files.length()) {
+                    val file = files.optJSONObject(f) ?: continue
+                    val rawUrl = file.optString("download_url")
+                    val url = if (rawUrl.startsWith("http://", true)) "https://" + rawUrl.removePrefix("http://") else rawUrl
+                    if (!url.startsWith("https://", true)) continue
+                    val ext = file.optJSONObject("file_format_info")?.optString("default-ext")?.lowercase()
+                        ?.ifBlank { file.optString("file_name").substringAfterLast('.', "").lowercase() }
+                        .orEmpty()
+                    if (ext !in setOf("flac", "mp3", "ogg", "wav", "m4a")) continue
+                    variants += AudioVariant(ext.uppercase(), url, ext, url)
+                }
+                val distinct = variants.distinctBy { it.extension }.sortedBy { if (it.extension == "flac") 0 else 1 }
+                val preferred = distinct.firstOrNull() ?: continue
+                add(OnlineTrack(
+                    id = id,
+                    title = title,
+                    artist = artist,
+                    album = "ccMixter",
+                    durationSeconds = 0,
+                    streamUrl = preferred.url,
+                    downloadUrl = preferred.downloadUrl,
+                    downloadAllowed = true,
+                    artworkUrl = null,
+                    licenseUrl = license,
+                    source = displayName,
+                    sourceFormat = preferred.format,
+                    fileExtension = preferred.extension,
+                    availableVariants = distinct,
+                    attribution = artist
+                ))
+            }
+        }
+    }
+}
+
+// Из скобок вырезаем только «шум» (official video, lyrics, feat. ...).
+// Скобки с remix / live / acoustic / instrumental и т.п. остаются в ключе,
+// иначе оригинал и ремикс одного трека склеились бы в один.
+private val trackNoiseRegex = Regex(
+    "\\s*[(\\[][^)\\]]*\\b(official|audio|video|lyrics?|visuali[sz]er|explicit|hd|hq|4k|feat|ft|prod)\\b[^)\\]]*[)\\]]",
+    RegexOption.IGNORE_CASE
+)
+private val trackNonWordRegex = Regex("[^\\p{L}\\p{N}]+")
+
+private fun normalizeTrackToken(value: String): String {
+    return value.lowercase()
+        .replace(trackNoiseRegex, " ")
+        .replace(trackNonWordRegex, " ")
+        .trim()
+}
+
+private fun trackDedupKey(track: OnlineTrack): String {
+    val normTitle = normalizeTrackToken(track.title)
+    val normArtist = normalizeTrackToken(track.artist)
+    val genericArtist = normArtist.isBlank() || normArtist in setOf(
+        "неизвестный исполнитель",
+        "internet archive contributor",
+        "wikimedia commons",
+        "unknown artist",
+        "unknown user",
+        "unknown",
+        "various artists"
+    )
+    return if (normTitle.isBlank() || genericArtist) {
+        "${track.source}:${track.id}"
+    } else {
+        "$normArtist::$normTitle"
+    }
+}
+
+private fun trackPriorityScore(track: OnlineTrack): Int {
+    var score = 0
+    if (track.downloadAllowed) score += 10
+    if (track.availableVariants.any { it.extension.equals("flac", true) }) score += 5
+    if (!track.artworkUrl.isNullOrBlank()) score += 2
+    if (track.durationSeconds > 0) score += 1
+    return score
+}
+
+/**
+ * Deduplicates tracks across and within catalogs by normalized (artist, title),
+ * keeping the richest entry and merging unique audio variants.
+ */
+fun deduplicateOnlineTracks(tracks: List<OnlineTrack>): List<OnlineTrack> {
+    val exactDistinct = tracks.distinctBy { "${it.source}:${it.id}" }
+    val merged = linkedMapOf<String, OnlineTrack>()
+    for (track in exactDistinct) {
+        val key = trackDedupKey(track)
+        val existing = merged[key]
+        if (existing == null) {
+            merged[key] = track
+        } else {
+            val primary = if (trackPriorityScore(track) > trackPriorityScore(existing)) track else existing
+            val secondary = if (primary === track) existing else track
+            val combinedVariants = (primary.availableVariants + secondary.availableVariants)
+                .distinctBy { "${it.extension.lowercase()}:${it.url}" }
+            merged[key] = primary.copy(
+                availableVariants = combinedVariants,
+                downloadAllowed = primary.downloadAllowed || secondary.downloadAllowed,
+                downloadUrl = primary.downloadUrl ?: secondary.downloadUrl,
+                artworkUrl = primary.artworkUrl ?: secondary.artworkUrl
+            )
+        }
+    }
+    return merged.values.toList()
+}

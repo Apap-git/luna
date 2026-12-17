@@ -14,9 +14,15 @@ android {
         targetSdk = 36
         versionCode = 3
         versionName = "1.0.2"
+
+        val jamendoClientId = (System.getenv("JAMENDO_CLIENT_ID")?.takeIf { it.isNotBlank() }
+            ?: project.findProperty("jamendo.clientId")?.toString()
+            ?: "").trim().replace("\"", "\\\"")
+        buildConfigField("String", "JAMENDO_CLIENT_ID", "\"$jamendoClientId\"")
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 

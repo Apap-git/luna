@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,24 +45,30 @@ private val DiscoverPanel = Color(0xFF151A22)
 private val DiscoverAccent = Color(0xFFC7F36B)
 private val DiscoverMuted = Color(0xFF929BA8)
 
+@Stable
+class DiscoverScreenState {
+    var query by mutableStateOf("")
+    var tracks by mutableStateOf<List<OnlineTrack>>(emptyList())
+    var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var artistProfile by mutableStateOf<JamendoArtistProfile?>(null)
+    var artistLoading by mutableStateOf(false)
+    var artistError by mutableStateOf<String?>(null)
+    val listState = LazyListState()
+}
+
 @Composable
 fun DiscoverScreen(
     context: android.content.Context,
     controller: MediaController?,
+    state: DiscoverScreenState = remember { DiscoverScreenState() },
     onTrackStarted: () -> Unit
 ) {
     val preferences = remember { AppPreferences(context) }
-    var clientId by remember { mutableStateOf(preferences.jamendoClientId) }
-    var quality by remember { mutableStateOf(preferences.quality) }
-    var query by remember { mutableStateOf("") }
-    var tracks by remember { mutableStateOf(emptyList<OnlineTrack>()) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val clientId = preferences.jamendoClientId
+    val quality = preferences.quality
     var variantTrack by remember { mutableStateOf<OnlineTrack?>(null) }
     var variantActionDownload by remember { mutableStateOf(false) }
-    var artistProfile by remember { mutableStateOf<JamendoArtistProfile?>(null) }
-    var artistLoading by remember { mutableStateOf(false) }
-    var artistError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     var pendingDownload by remember { mutableStateOf<Pair<OnlineTrack, String>?>(null) }
@@ -69,11 +76,11 @@ fun DiscoverScreen(
     fun startDownloadNow(track: OnlineTrack, url: String) {
         runCatching { enqueueDownload(context, track, url) }
             .onSuccess {
-                error = "Скачивание запущено: ${track.artist} — ${track.title} (${track.fileExtension.uppercase()}). Папка: Music/LUNA."
+                state.error = "Скачивание запущено: ${track.artist} — ${track.title} (${track.fileExtension.uppercase()}). Папка: Music/LUNA."
                 // Fetch lyrics right away so they are cached and available offline with the file.
                 scope.launch { runCatching { LyricsRepository(context).find(track.title, track.artist, track.album.ifBlank { null }, track.durationSeconds * 1000L) } }
             }
-            .onFailure { error = "Не удалось начать скачивание: ${it.message ?: "ошибка"}" }
+            .onFailure { state.error = "Не удалось начать скачивание: ${it.message ?: "ошибка"}" }
     }
 
     // Android 8-9 needs the legacy storage permission for DownloadManager's public Music folder.
@@ -81,7 +88,7 @@ fun DiscoverScreen(
         val pending = pendingDownload
         pendingDownload = null
         if (granted && pending != null) startDownloadNow(pending.first, pending.second)
-        else if (!granted) error = "Без доступа к памяти на Android 8–9 скачать трек нельзя."
+        else if (!granted) state.error = "Без доступа к памяти на Android 8–9 скачать трек нельзя."
     }
 
     fun startDownload(track: OnlineTrack, url: String) {
@@ -128,12 +135,12 @@ fun DiscoverScreen(
         Spacer(Modifier.height(8.dp))
         Text("Найди новую музыку", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(14.dp))
-        Text("Подключённые открытые каталоги: Jamendo, Internet Archive и Wikimedia Commons. Формат и лицензия указаны у каждого результата.", color = DiscoverMuted, fontSize = 11.sp, lineHeight = 15.sp)
+        Text("Открытые каталоги: Jamendo, Audius, ccMixter, Internet Archive и Wikimedia Commons. Дубликаты автоматически объединяются.", color = DiscoverMuted, fontSize = 11.sp, lineHeight = 15.sp)
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
+                value = state.query,
+                onValueChange = { state.query = it },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 placeholder = { Text("Исполнитель или песня") },
@@ -141,12 +148,12 @@ fun DiscoverScreen(
             )
             Spacer(Modifier.width(8.dp))
             Button(
-                enabled = query.isNotBlank() && !loading,
+                enabled = state.query.isNotBlank() && !state.loading,
                 onClick = {
                     scope.launch {
-                        loading = true
-                        error = null
-                        artistProfile = null
+                        state.loading = true
+                        state.error = null
+                        state.artistProfile = null
                         try {
                             val searchResult = withContext(Dispatchers.IO) {
                                 val tasks = coroutineScope {
@@ -156,34 +163,46 @@ fun DiscoverScreen(
                                             jobs += async { emptyList<OnlineTrack>() to "Jamendo: добавь client_id в настройках" }
                                         } else {
                                             jobs += async(Dispatchers.IO) {
-                                                runCatching { JamendoCatalogSource(clientId.trim()).search(query.trim()) }
+                                                runCatching { JamendoCatalogSource(clientId.trim()).search(state.query.trim()) }
                                                     .fold({ it to null }, { emptyList<OnlineTrack>() to "Jamendo: ${it.message ?: "ошибка запроса"}" })
                                             }
                                         }
                                     }
                                     if (preferences.includeInternetArchive) {
                                         jobs += async(Dispatchers.IO) {
-                                            runCatching { InternetArchiveCatalogSource().search(query.trim()) }
+                                            runCatching { InternetArchiveCatalogSource().search(state.query.trim()) }
                                                 .fold({ it to null }, { emptyList<OnlineTrack>() to "Internet Archive: ${it.message ?: "ошибка запроса"}" })
+                                        }
+                                    }
+                                    if (preferences.includeAudius) {
+                                        jobs += async(Dispatchers.IO) {
+                                            runCatching { AudiusCatalogSource().search(state.query.trim()) }
+                                                .fold({ it to null }, { emptyList<OnlineTrack>() to "Audius: ${it.message ?: "ошибка запроса"}" })
+                                        }
+                                    }
+                                    if (preferences.includeCcMixter) {
+                                        jobs += async(Dispatchers.IO) {
+                                            runCatching { CcMixterCatalogSource().search(state.query.trim()) }
+                                                .fold({ it to null }, { emptyList<OnlineTrack>() to "ccMixter: ${it.message ?: "ошибка запроса"}" })
                                         }
                                     }
                                     if (preferences.includeWikimedia) {
                                         jobs += async(Dispatchers.IO) {
-                                            runCatching { WikimediaCommonsCatalogSource().search(query.trim()) }
+                                            runCatching { WikimediaCommonsCatalogSource().search(state.query.trim()) }
                                                 .fold({ it to null }, { emptyList<OnlineTrack>() to "Wikimedia: ${it.message ?: "ошибка запроса"}" })
                                         }
                                     }
                                     jobs.awaitAll()
                                 }
-                                tasks.flatMap { it.first }.distinctBy { "${it.source}:${it.id}" } to tasks.mapNotNull { it.second }
+                                deduplicateOnlineTracks(tasks.flatMap { it.first }) to tasks.mapNotNull { it.second }
                             }
-                            tracks = searchResult.first
-                            if (tracks.isEmpty()) error = (searchResult.second.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+                            state.tracks = searchResult.first
+                            if (state.tracks.isEmpty()) state.error = (searchResult.second.takeIf { it.isNotEmpty() }?.joinToString(" · ")
                                 ?: "Ничего не найдено. Проверь запрос или попробуй позже.")
-                            else if (searchResult.second.isNotEmpty()) error = "Часть источников недоступна: ${searchResult.second.joinToString(" · ")}"
+                            else if (searchResult.second.isNotEmpty()) state.error = "Часть источников недоступна: ${searchResult.second.joinToString(" · ")}"
                         } catch (e: Exception) {
-                            error = e.message ?: "Не удалось загрузить каталог."
-                        } finally { loading = false }
+                            state.error = e.message ?: "Не удалось загрузить каталог."
+                        } finally { state.loading = false }
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = DiscoverAccent, contentColor = DiscoverBg),
@@ -191,11 +210,11 @@ fun DiscoverScreen(
             ) { Icon(Icons.Default.Search, contentDescription = "Искать") }
         }
         Spacer(Modifier.height(12.dp))
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = DiscoverAccent)
-        error?.let { Text(it, color = DiscoverMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp)) }
-        if (artistLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = DiscoverAccent)
-        artistError?.let { Text(it, color = DiscoverMuted, fontSize = 11.sp) }
-        artistProfile?.let { profile ->
+        if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = DiscoverAccent)
+        state.error?.let { Text(it, color = DiscoverMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp)) }
+        if (state.artistLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = DiscoverAccent)
+        state.artistError?.let { Text(it, color = DiscoverMuted, fontSize = 11.sp) }
+        state.artistProfile?.let { profile ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DiscoverPanel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(model = profile.imageUrl, contentDescription = null, modifier = Modifier.size(76.dp).clip(RoundedCornerShape(12.dp)))
                 Spacer(Modifier.width(12.dp))
@@ -217,8 +236,8 @@ fun DiscoverScreen(
             }
             Text("ТРЕКИ ИСПОЛНИТЕЛЯ", color = DiscoverMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
         }
-        val visibleTracks = artistProfile?.tracks ?: tracks
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+        val visibleTracks = state.artistProfile?.tracks ?: state.tracks
+        LazyColumn(state = state.listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
             items(visibleTracks, key = { "${it.source}:${it.id}" }) { track ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(DiscoverPanel).clickable {
@@ -238,12 +257,12 @@ fun DiscoverScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = if (track.artistId != null && clientId.isNotBlank()) Modifier.clickable {
                                 scope.launch {
-                                    artistLoading = true
-                                    artistError = null
+                                    state.artistLoading = true
+                                    state.artistError = null
                                     try {
-                                        artistProfile = withContext(Dispatchers.IO) { JamendoArtistRepository(clientId.trim()).load(track.artistId) }
-                                    } catch (e: Exception) { artistError = e.message ?: "Профиль недоступен." }
-                                    finally { artistLoading = false }
+                                        state.artistProfile = withContext(Dispatchers.IO) { JamendoArtistRepository(clientId.trim()).load(track.artistId) }
+                                    } catch (e: Exception) { state.artistError = e.message ?: "Профиль недоступен." }
+                                    finally { state.artistLoading = false }
                                 }
                             } else Modifier
                         )

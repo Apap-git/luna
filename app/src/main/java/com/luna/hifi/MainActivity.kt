@@ -372,7 +372,7 @@ private fun LunaApp(context: Context, controller: MediaController?) {
                     )
                 }
 
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = snapshot.hasMedia && !showNowPlaying,
                     enter = slideInVertically(
                         animationSpec = spring(

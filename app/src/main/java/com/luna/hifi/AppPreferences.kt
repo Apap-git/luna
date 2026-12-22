@@ -42,6 +42,40 @@ class AppPreferences(context: Context) {
         get() = customJamendoClientId.ifBlank { BuildConfig.JAMENDO_CLIENT_ID }
         set(value) { customJamendoClientId = value }
 
+    /** Глубокий чёрный фон для AMOLED-экранов. Только этот телефон, в облако не уходит. */
+    var amoledBlack: Boolean
+        get() = prefs.getBoolean("amoled_black", false)
+        set(value) { prefs.edit().putBoolean("amoled_black", value).apply() }
+
+    /**
+     * Оформление лирики (панель «Оформление текста» в плеере). Хранится только на этом телефоне:
+     * не попадает в облачную синхронизацию и не трогает last_local_change.
+     */
+    var lyricStyle: LyricStyle
+        get() {
+            val defaults = LyricStyle()
+            return LyricStyle(
+                sizeSp = prefs.getFloat("lyric_size_sp", defaults.sizeSp),
+                weight = prefs.getInt("lyric_weight", defaults.weight),
+                lineHeight = prefs.getFloat("lyric_line_height", defaults.lineHeight),
+                letterSpacingEm = prefs.getFloat("lyric_letter_spacing_em", defaults.letterSpacingEm),
+                align = runCatching { LyricAlign.valueOf(prefs.getString("lyric_align", defaults.align.name)!!) }
+                    .getOrDefault(defaults.align),
+                colorArgb = prefs.getInt("lyric_color", defaults.colorArgb)
+            ).coerced()
+        }
+        set(value) {
+            val style = value.coerced()
+            prefs.edit()
+                .putFloat("lyric_size_sp", style.sizeSp)
+                .putInt("lyric_weight", style.weight)
+                .putFloat("lyric_line_height", style.lineHeight)
+                .putFloat("lyric_letter_spacing_em", style.letterSpacingEm)
+                .putString("lyric_align", style.align.name)
+                .putInt("lyric_color", style.colorArgb)
+                .apply()
+        }
+
     var localProfileName: String
         get() = prefs.getString("profile_name", "Локальный профиль").orEmpty()
         set(value) = save("profile_name", value.trim().ifBlank { "Локальный профиль" })

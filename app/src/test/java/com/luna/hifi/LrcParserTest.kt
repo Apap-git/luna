@@ -57,4 +57,60 @@ class LrcParserTest {
         val parsed = LrcParser.parse("[00:10.00]")
         assertEquals(LyricLine(10_000L, ""), parsed.single())
     }
+
+    @Test
+    fun plainLinesHaveNoWords() {
+        val parsed = LrcParser.parse("[00:01.00]just text")
+        assertEquals(emptyList<LyricWord>(), parsed.single().words)
+    }
+
+    @Test
+    fun parsesWordLevelTimestamps() {
+        val parsed = LrcParser.parse("[00:12.00]<00:12.00>Hello <00:12.50>big <00:13.10>world <00:14.00>")
+
+        val line = parsed.single()
+        assertEquals(12_000L, line.timeMs)
+        assertEquals("Hello big world", line.text)
+        assertEquals(
+            listOf(
+                LyricWord(12_000L, 12_500L, "Hello"),
+                LyricWord(12_500L, 13_100L, "big"),
+                LyricWord(13_100L, 14_000L, "world")
+            ),
+            line.words
+        )
+    }
+
+    @Test
+    fun lastWordWithoutClosingTagHasUnknownEnd() {
+        val line = LrcParser.parse("[00:01.00]<00:01.00>Hi <00:01.40>there").single()
+
+        assertEquals(LyricWord(1_400L, 1_400L, "there"), line.words.last())
+    }
+
+    @Test
+    fun joinsSyllablesIntoOneWord() {
+        val line = LrcParser.parse("[00:01.00]<00:01.00>Hel<00:01.20>lo <00:01.50>you <00:02.00>").single()
+
+        assertEquals(listOf("Hello", "you"), line.words.map { it.text })
+        assertEquals(LyricWord(1_000L, 1_500L, "Hello"), line.words[0])
+    }
+
+    @Test
+    fun wordTimesFollowTheOffsetTag() {
+        val line = LrcParser.parse("[offset:+500]\n[00:02.00]<00:02.00>one <00:02.40>two <00:03.00>").single()
+
+        assertEquals(1_500L, line.timeMs)
+        assertEquals(1_500L, line.words.first().startMs)
+        assertEquals(2_500L, line.words.last().endMs)
+    }
+
+    @Test
+    fun repeatedTimestampsDropWordTimings() {
+        val parsed = LrcParser.parse("[00:01.00][00:09.00]<00:01.00>again <00:02.00>")
+
+        assertEquals(2, parsed.size)
+        assertEquals("again", parsed[0].text)
+        assertEquals(emptyList<LyricWord>(), parsed[0].words)
+    }
 }

@@ -2,7 +2,7 @@
 <resources>
     <style name="Theme.LunaHiFi" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#C7F36B</item>
+        <item name="android:colorAccent">#B8F045</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:statusBarColor">#090B10</item>
         <item name="android:navigationBarColor">#090B10</item>

@@ -36,9 +36,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val SettingsBg = Color(0xFF090B10)
-private val SettingsPanel = Color(0xFF151A22)
-private val SettingsAccent = Color(0xFFC7F36B)
+private val SettingsBg: Color get() = LunaPalette.background
+private val SettingsPanel: Color get() = LunaPalette.panel
+private val SettingsAccent = LunaAccent
 private val SettingsMuted = Color(0xFF929BA8)
 
 @Composable
@@ -92,6 +92,18 @@ fun SettingsScreen(context: android.content.Context) {
         Text("Настроим LUNA под тебя", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
 
         SettingsCard {
+            Text("ЭКРАН", color = SettingsMuted, fontSize = 10.sp, letterSpacing = 1.3.sp)
+            SourceSwitch(
+                "Глубокий чёрный (AMOLED)",
+                "Чистый чёрный фон: пиксели на нём выключены. Цветное свечение в плеере тоже гаснет.",
+                LunaPalette.amoled
+            ) {
+                LunaPalette.amoled = it
+                preferences.amoledBlack = it
+            }
+        }
+
+        SettingsCard {
             Text("КАЧЕСТВО ЗВУКА", color = SettingsMuted, fontSize = 10.sp, letterSpacing = 1.3.sp)
             Text("Как выбирать формат при воспроизведении", color = Color.White, fontSize = 13.sp)
             listOf(
@@ -103,7 +115,7 @@ fun SettingsScreen(context: android.content.Context) {
                     onClick = { quality = option; preferences.quality = option },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (quality == option) SettingsAccent else Color(0xFF202733),
+                        containerColor = if (quality == option) SettingsAccent else LunaPalette.panelLight,
                         contentColor = if (quality == option) SettingsBg else Color.White
                     )
                 ) { Text(label) }

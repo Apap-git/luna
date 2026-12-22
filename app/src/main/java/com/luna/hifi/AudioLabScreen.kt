@@ -55,10 +55,16 @@ import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-private val LabBg = Color(0xFF090B10)
-private val LabPanel = Color(0xFF151A22)
-private val LabAccent = Color(0xFFC7F36B)
+private val LabBg: Color get() = LunaPalette.background
+private val LabPanel: Color get() = LunaPalette.panel
+private val LabAccent = LunaAccent
 private val LabMuted = Color(0xFF929BA8)
+
+/**
+ * true: спектр рисуется облаком точек (SpectrumDots, число точек в SPECTRUM_DOT_COUNT).
+ * false: прежние столбики. Если облако тормозит, сначала уменьши SPECTRUM_DOT_COUNT, а если не помогло, поставь false.
+ */
+private const val SPECTRUM_AS_DOTS = true
 
 @Composable
 fun AudioLabScreen(audioSessionId: Int, formatInfo: AudioFormatInfo) {
@@ -174,17 +180,26 @@ fun AudioLabScreen(audioSessionId: Int, formatInfo: AudioFormatInfo) {
                         }
                     }
                     !spectrumAvailable -> Text("Android Visualizer недоступен для этой аудиосессии на устройстве.", color = LabMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 18.dp))
-                    else -> Canvas(Modifier.fillMaxWidth().height(132.dp).padding(top = 12.dp)) {
-                        val gap = size.width * 0.006f
-                        val barWidth = (size.width - gap * (bars.size - 1)) / bars.size
-                        bars.forEachIndexed { index, magnitude ->
-                            val height = size.height * magnitude.coerceIn(0.03f, 1f)
-                            drawRoundRect(
-                                color = LabAccent.copy(alpha = 0.45f + magnitude.coerceIn(0f, 1f) * 0.55f),
-                                topLeft = androidx.compose.ui.geometry.Offset(index * (barWidth + gap), size.height - height),
-                                size = androidx.compose.ui.geometry.Size(barWidth, height),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f)
-                            )
+                    else -> if (SPECTRUM_AS_DOTS) {
+                        // Облако точек (см. SpectrumDots.kt). Лямбда читает bars только при рисовании.
+                        SpectrumDots(
+                            levels = { bars },
+                            modifier = Modifier.fillMaxWidth().height(180.dp).padding(top = 12.dp)
+                        )
+                    } else {
+                        // Прежние столбики: запасной вариант, включается флагом SPECTRUM_AS_DOTS = false.
+                        Canvas(Modifier.fillMaxWidth().height(132.dp).padding(top = 12.dp)) {
+                            val gap = size.width * 0.006f
+                            val barWidth = (size.width - gap * (bars.size - 1)) / bars.size
+                            bars.forEachIndexed { index, magnitude ->
+                                val height = size.height * magnitude.coerceIn(0.03f, 1f)
+                                drawRoundRect(
+                                    color = LabAccent.copy(alpha = 0.45f + magnitude.coerceIn(0f, 1f) * 0.55f),
+                                    topLeft = androidx.compose.ui.geometry.Offset(index * (barWidth + gap), size.height - height),
+                                    size = androidx.compose.ui.geometry.Size(barWidth, height),
+                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f)
+                                )
+                            }
                         }
                     }
                 }

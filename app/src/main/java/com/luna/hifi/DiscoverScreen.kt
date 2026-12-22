@@ -40,9 +40,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 
-private val DiscoverBg = Color(0xFF090B10)
-private val DiscoverPanel = Color(0xFF151A22)
-private val DiscoverAccent = Color(0xFFC7F36B)
+private val DiscoverBg: Color get() = LunaPalette.background
+private val DiscoverPanel: Color get() = LunaPalette.panel
+private val DiscoverAccent = LunaAccent
 private val DiscoverMuted = Color(0xFF929BA8)
 
 @Stable

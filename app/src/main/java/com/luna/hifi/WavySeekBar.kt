@@ -163,7 +163,7 @@ fun WavySeekBar(
             val amp = WAVE_AMPLITUDE.toPx() * amplitude
             val wavelength = WAVE_LENGTH.toPx()
             val taper = 10.dp.toPx()
-            val step = 4.dp.toPx()
+            val step = 1.dp.toPx()
             path.rewind()
             var x = left
             var first = true

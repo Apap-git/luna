@@ -12,8 +12,8 @@ android {
         applicationId = "com.luna.hifi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 8
+        versionName = "1.0.24"
 
         val jamendoClientId = (System.getenv("JAMENDO_CLIENT_ID")?.takeIf { it.isNotBlank() }
             ?: project.findProperty("jamendo.clientId")?.toString()
@@ -52,6 +52,8 @@ kotlin {
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.09.00")
     implementation(composeBom)
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
 
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.11.0")

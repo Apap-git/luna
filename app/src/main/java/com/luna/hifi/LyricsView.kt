@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
@@ -120,6 +122,9 @@ fun rememberSmoothPosition(reportedMs: Long, isPlaying: Boolean): MutableLongSta
 fun LyricLineView(
     line: TimedLine,
     isActive: Boolean,
+    isSung: Boolean,
+    isNext: Boolean,
+    translation: String? = null,
     distance: Int,
     style: LyricStyle,
     positionProvider: () -> Long,
@@ -133,7 +138,7 @@ fun LyricLineView(
     )
     val lineAlpha by animateFloatAsState(
         targetValue = when {
-            isActive -> 1f
+            isActive || isSung || isNext -> 1f
             distance == 1 -> 0.75f
             else -> 0.55f
         },
@@ -147,13 +152,23 @@ fun LyricLineView(
     // Цвет перетекает, пока крутишь колесо выбора.
     val animatedColor by animateColorAsState(Color(style.colorArgb), tween(durationMillis = 150), label = "lyricColor")
 
+    // Спетое — полным цветом, следующая строка — бледным оттенком, дальние — серые.
+    val restColor by animateColorAsState(
+        when {
+            isSung -> Color(style.colorArgb)
+            isNext -> Color(style.colorArgb).copy(alpha = UNSUNG_ALPHA)
+            else -> IdleColor
+        },
+        tween(durationMillis = 250), label = "lyricRest"
+    )
+
     val pivotX = when (style.align) {
         LyricAlign.START -> 0f
         LyricAlign.CENTER -> 0.5f
         LyricAlign.END -> 1f
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -165,15 +180,26 @@ fun LyricLineView(
                 transformOrigin = TransformOrigin(pivotX, 0.5f)
             }
     ) {
+        // Мелкий перевод над основной строкой.
+        if (!translation.isNullOrBlank()) {
+            Text(
+                text = translation,
+                color = if (isActive) Color(style.colorArgb).copy(alpha = 0.8f) else IdleColor,
+                fontSize = (animatedSize * 0.62f).sp,
+                textAlign = style.align.toTextAlign(),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Crossfade(
             targetState = style.align,
             modifier = Modifier.fillMaxWidth(),
             animationSpec = tween(durationMillis = 260),
             label = "lyricAlign"
         ) { align ->
-            LyricLineContent(
+            ProvideTextStyle(TextStyle(fontFamily = LyricFont)) { LyricLineContent(
                 line = line,
                 isActive = isActive,
+                restColor = restColor,
                 positionProvider = positionProvider,
                 align = align,
                 fontSize = animatedSize.sp,
@@ -181,7 +207,7 @@ fun LyricLineView(
                 letterSpacing = animatedSpacing.em,
                 lineHeight = (animatedSize * animatedLineHeight).sp,
                 color = animatedColor
-            )
+            ) }
         }
     }
 }
@@ -202,6 +228,7 @@ private fun LyricAlign.toTextAlign(): TextAlign = when (this) {
 private fun LyricLineContent(
     line: TimedLine,
     isActive: Boolean,
+    restColor: Color,
     positionProvider: () -> Long,
     align: LyricAlign,
     fontSize: TextUnit,
@@ -214,7 +241,7 @@ private fun LyricLineContent(
         // Проигрыш или строка без слов.
         Text(
             text = line.text.ifBlank { "♪" },
-            color = if (isActive) color else IdleColor,
+            color = if (isActive) color else restColor,
             fontSize = fontSize,
             fontWeight = fontWeight,
             letterSpacing = letterSpacing,
@@ -243,7 +270,7 @@ private fun LyricLineContent(
                 } else {
                     Text(
                         text = word.text,
-                        color = IdleColor,
+                        color = restColor,
                         fontSize = fontSize,
                         fontWeight = fontWeight,
                         letterSpacing = letterSpacing,
@@ -499,6 +526,6 @@ private fun StyleChip(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = content, fontSize = 12.sp, fontWeight = textWeight)
+        Text(text, color = content, fontSize = 12.sp, fontWeight = textWeight, fontFamily = LyricFont)
     }
 }

@@ -32,12 +32,23 @@ class LyricsRepository(private val context: Context) {
     suspend fun find(track: String, artist: String, album: String?, durationMs: Long): LyricsResult? =
         withContext(Dispatchers.IO) {
             if (track.isBlank() || artist.isBlank()) return@withContext null
-            cached(track, artist)?.let { return@withContext it }
+            cached(track, artist, CACHE)?.let { return@withContext it }
 
-            val result = exactMatch(track, artist, album, durationMs)
-                ?: searchMatch(track, artist, durationMs)
-            result?.also { saveCache(track, artist, it) }
+            // Старый кэш (без пословных таймингов) остаётся запасным, когда нет сети.
+            val fresh = runCatching { fetch(track, artist, album, durationMs) }
+                .getOrElse { cached(track, artist, OLD_CACHE) ?: throw it }
+            fresh?.also { saveCache(track, artist, it) } ?: cached(track, artist, OLD_CACHE)
         }
+
+    private fun fetch(track: String, artist: String, album: String?, durationMs: Long): LyricsResult? {
+        val exact = exactMatch(track, artist, album, durationMs)
+        if (exact != null && exact.hasWords()) return exact
+        if (exact == null) return searchMatch(track, artist, durationMs)
+        val other = runCatching { searchMatch(track, artist, durationMs) }.getOrNull()
+        return if (other != null && other.hasWords()) other else exact
+    }
+
+    private fun LyricsResult.hasWords() = lines.any { it.words.isNotEmpty() }
 
     private fun exactMatch(track: String, artist: String, album: String?, durationMs: Long): LyricsResult? {
         val params = buildString {
@@ -64,16 +75,20 @@ class LyricsRepository(private val context: Context) {
                 item.optString("plainLyrics").let { it.isNotBlank() && it != "null" }
             if (!hasText) continue
             val itemMs = (item.optDouble("duration", 0.0) * 1000.0).toLong()
-            val score = if (durationMs > 0 && itemMs > 0) abs(itemMs - durationMs) else 0L
+            val diff = if (durationMs > 0 && itemMs > 0) abs(itemMs - durationMs) else 0L
+            // Пословная версия в пределах 2 с выигрывает у построчной.
+            val score = diff + if (item.optBoolean("hasWordSync") && diff <= 2_000L) 0L else 10_000L
             // Reject obviously different versions (more than 5 s apart) when the duration is known.
-            if (durationMs > 0 && itemMs > 0 && score > 5_000L) continue
+            if (diff > 5_000L) continue
             if (score < bestScore) { best = item; bestScore = score }
         }
         return best?.let { parse(it, track, artist) }
     }
 
     private fun parse(json: JSONObject, track: String, artist: String): LyricsResult? {
-        val synced = json.optString("syncedLyrics").takeIf { it.isNotBlank() && it != "null" }
+        val words = json.optString("lyricsfile").takeIf { it.isNotBlank() && it != "null" }
+            ?.let { LyricsFile.toEnhancedLrc(it) }
+        val synced = words ?: json.optString("syncedLyrics").takeIf { it.isNotBlank() && it != "null" }
         val plain = json.optString("plainLyrics").takeIf { it.isNotBlank() && it != "null" }
         if (synced == null && plain == null) return null
         return LyricsResult(
@@ -102,16 +117,16 @@ class LyricsRepository(private val context: Context) {
         }
     }
 
-    private fun cacheFile(track: String, artist: String): File {
+    private fun cacheFile(track: String, artist: String, dir: String): File {
         val key = "${track.trim().lowercase()}|${artist.trim().lowercase()}"
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(key.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-        val directory = File(context.filesDir, "lyrics").apply { mkdirs() }
+        val directory = File(context.filesDir, dir).apply { mkdirs() }
         return File(directory, "$digest.json")
     }
 
-    private fun cached(track: String, artist: String): LyricsResult? = runCatching {
-        val file = cacheFile(track, artist)
+    private fun cached(track: String, artist: String, dir: String): LyricsResult? = runCatching {
+        val file = cacheFile(track, artist, dir)
         if (!file.exists()) return@runCatching null
         val json = JSONObject(file.readText())
         parse(json, track, artist)
@@ -124,13 +139,15 @@ class LyricsRepository(private val context: Context) {
                 .put("artistName", result.artistName)
                 .put("plainLyrics", result.plainLyrics ?: JSONObject.NULL)
                 .put("syncedLyrics", result.syncedLyrics ?: JSONObject.NULL)
-            cacheFile(track, artist).writeText(json.toString())
+            cacheFile(track, artist, CACHE).writeText(json.toString())
         }
     }
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
     private companion object {
-        const val USER_AGENT = "LUNA-HiFi/1.0.2 (Android lyrics client)"
+        const val USER_AGENT = "LUNA-HiFi/1.0.22 (https://github.com/Apap-git/luna)"
+        const val CACHE = "lyrics2"
+        const val OLD_CACHE = "lyrics"
     }
 }

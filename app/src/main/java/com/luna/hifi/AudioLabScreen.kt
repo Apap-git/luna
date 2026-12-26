@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlin.math.ceil
@@ -72,7 +73,8 @@ fun AudioLabScreen(audioSessionId: Int, formatInfo: AudioFormatInfo) {
     var visualizerAllowed by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
-    var showSpectrum by remember { mutableStateOf(true) }
+    val spectrumPrefs = remember { AppPreferences(context) }
+    var showSpectrum by remember { mutableStateOf(spectrumPrefs.spectrumEnabled) }
     var spectrumAvailable by remember { mutableStateOf(false) }
     // bars: то, что рисуется (сглаживается каждый кадр); targetBars: последняя порция из анализатора
     var bars by remember { mutableStateOf(List(SPECTRUM_BARS) { 0.04f }) }
@@ -162,13 +164,14 @@ fun AudioLabScreen(audioSessionId: Int, formatInfo: AudioFormatInfo) {
             Text("Это формат, полученный декодером из файла/потока. Он не подтверждает бит-perfect вывод: Android, Bluetooth, DSP и ЦАП могут изменить сигнал.", color = LabMuted, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 8.dp))
         }
 
-        Column(Modifier.fillMaxWidth().background(LabPanel, RoundedCornerShape(18.dp)).padding(14.dp)) {
+        // Без рамки и поверх соседей, чтобы точки облака свободно разлетались.
+        Column(Modifier.fillMaxWidth().zIndex(1f).padding(vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text("СПЕКТР", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     Text("Анализ текущего аудиосеанса", color = LabMuted, fontSize = 10.sp)
                 }
-                Switch(checked = showSpectrum, onCheckedChange = { showSpectrum = it })
+                Switch(checked = showSpectrum, onCheckedChange = { showSpectrum = it; spectrumPrefs.spectrumEnabled = it })
             }
             if (showSpectrum) {
                 when {
@@ -184,7 +187,7 @@ fun AudioLabScreen(audioSessionId: Int, formatInfo: AudioFormatInfo) {
                         // Облако точек (см. SpectrumDots.kt). Лямбда читает bars только при рисовании.
                         SpectrumDots(
                             levels = { bars },
-                            modifier = Modifier.fillMaxWidth().height(180.dp).padding(top = 12.dp)
+                            modifier = Modifier.fillMaxWidth().height(360.dp)
                         )
                     } else {
                         // Прежние столбики: запасной вариант, включается флагом SPECTRUM_AS_DOTS = false.

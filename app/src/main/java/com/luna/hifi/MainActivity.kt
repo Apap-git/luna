@@ -171,7 +171,8 @@ private data class AudioTrack(
     val album: String,
     val durationMs: Long,
     val uri: Uri,
-    val artworkUri: Uri?
+    val artworkUri: Uri?,
+    val format: String = ""
 )
 
 private data class PlayerSnapshot(
@@ -513,6 +514,26 @@ private fun LunaApp(context: Context, controller: MediaController?) {
         }
     }
 
+    // После переименования и удаления обновляем список и очередь плеера.
+    LaunchedEffect(LibraryRevision.value) {
+        if (LibraryRevision.value == 0 || !hasPermission) return@LaunchedEffect
+        val fresh = withContext(Dispatchers.IO) { queryAudioTracks(context) }
+        tracks = fresh
+        val player = controller ?: return@LaunchedEffect
+        val byId = fresh.associateBy { it.uri.toString() }
+        for (index in player.mediaItemCount - 1 downTo 0) {
+            val item = player.getMediaItemAt(index)
+            if (item.mediaId == LibraryRevision.deleted) {
+                player.removeMediaItem(index)
+                continue
+            }
+            val track = byId[item.mediaId] ?: continue
+            if (track.title != item.mediaMetadata.title?.toString() || track.artist != item.mediaMetadata.artist?.toString()) {
+                player.replaceMediaItem(index, track.toMediaItem())
+            }
+        }
+    }
+
     LaunchedEffect(controller) {
         if (controller != null) {
             while (isActive) {
@@ -748,7 +769,8 @@ private fun queryAudioTracks(context: Context): List<AudioTrack> {
         MediaStore.Audio.Media.ARTIST,
         MediaStore.Audio.Media.ALBUM,
         MediaStore.Audio.Media.DURATION,
-        MediaStore.Audio.Media.ALBUM_ID
+        MediaStore.Audio.Media.ALBUM_ID,
+        MediaStore.Audio.Media.MIME_TYPE
     )
     val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 15000"
     val sortOrder = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
@@ -762,6 +784,8 @@ private fun queryAudioTracks(context: Context): List<AudioTrack> {
         val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
         val albumIdColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
 
+        val mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+
         while (cursor.moveToNext()) {
             val id = cursor.getLong(idColumn)
             val albumId = cursor.getLong(albumIdColumn)
@@ -772,17 +796,20 @@ private fun queryAudioTracks(context: Context): List<AudioTrack> {
 
             result += AudioTrack(
                 id = id,
-                title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() } ?: "Без названия",
-                artist = cursor.getString(artistColumn)?.takeIf { it.isNotBlank() } ?: "Неизвестный исполнитель",
+                title = cursor.getString(titleColumn)?.takeIf { it.isNotBlank() }?.let(::decodeTrackName) ?: "Без названия",
+                artist = cursor.getString(artistColumn)?.takeIf { it.isNotBlank() && it != MediaStore.UNKNOWN_STRING }?.let(::decodeTrackName) ?: "Неизвестный исполнитель",
                 album = cursor.getString(albumColumn).orEmpty(),
                 durationMs = cursor.getLong(durationColumn),
                 uri = contentUri,
-                artworkUri = artwork
+                artworkUri = artwork,
+                format = formatLabel(cursor.getString(mimeColumn))
             )
         }
     }
 
-    return result
+    return result.map {
+        it.copy(title = TrackNames.title(context, it.uri) ?: it.title, artist = TrackNames.artist(context, it.uri) ?: it.artist)
+    }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
 }
 
 private fun AudioTrack.toMediaItem(): MediaItem {
@@ -971,7 +998,8 @@ private fun TrackRow(track: AudioTrack, onClick: () -> Unit, modifier: Modifier 
             Spacer(Modifier.height(3.dp))
             Text(track.artist, color = MutedText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(formatTime(track.durationMs), color = MutedText, fontSize = 11.sp)
+        Text(listOf(track.format, formatTime(track.durationMs)).filter { it.isNotBlank() }.joinToString(" · "), color = MutedText, fontSize = 11.sp)
+        TrackMenu(track.uri, track.title, track.artist)
     }
 }
 
@@ -1142,6 +1170,24 @@ private fun NowPlayingScreen(
     var dotCenter by remember { mutableStateOf(Offset.Zero) }
     var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
     var lyrics by remember { mutableStateOf<LyricsResult?>(null) }
+    var showTranslation by remember { mutableStateOf(preferences.translationEnabled) }
+    var translations by remember { mutableStateOf(emptyMap<String, String>()) }
+    var translationStatus by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(showTranslation, showLyrics, lyrics) {
+        translations = emptyMap()
+        translationStatus = null
+        val texts = lyrics?.lines?.map { it.text }.orEmpty()
+        if (!showTranslation || !showLyrics || texts.isEmpty()) return@LaunchedEffect
+        translationStatus = "ПЕРЕВОЖУ… МОДЕЛЬ КАЧАЕТСЯ ОДИН РАЗ"
+        try {
+            translations = LyricsTranslator.toRussian(texts)
+            translationStatus = null
+        } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            translationStatus = "ПЕРЕВОД НЕ ВЫШЕЛ: ВКЛЮЧИ VPN И НАЖМИ RU ДВАЖДЫ"
+        }
+    }
     var lyricsLoading by remember { mutableStateOf(false) }
     var lyricsError by remember { mutableStateOf<String?>(null) }
     val lyricsListState = rememberLazyListState()
@@ -1210,11 +1256,11 @@ private fun NowPlayingScreen(
                         )
                         Text("Aa", color = if (stylePanelOpen) Accent else MutedText, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { stylePanelOpen = !stylePanelOpen }.padding(end = 12.dp))
                     }
+                    if (showLyrics) {
+                        Text("RU", color = if (showTranslation) Accent else MutedText, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { showTranslation = !showTranslation; preferences.translationEnabled = showTranslation }.padding(end = 12.dp))
+                    }
                     Text("LYRICS", color = if (showLyrics) Accent else MutedText, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { showLyrics = !showLyrics; lyrics = null; stylePanelOpen = false; colorWheelOpen = false }.padding(end = 12.dp))
                     Text("EQ", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { showEqualizer = true }.padding(end = 12.dp))
-                    if (!showLyrics) {
-                        Text("NOW PLAYING", color = MutedText, fontSize = 10.sp, letterSpacing = 1.7.sp)
-                    }
                 }
             }
 
@@ -1270,7 +1316,7 @@ private fun NowPlayingScreen(
                     lyricsListState.animateScrollToItem(activeLine, scrollOffset = -(center - itemH / 2))
                 }
 
-                Text("СИНХРОНИЗИРОВАННЫЙ ТЕКСТ", color = MutedText, fontSize = 10.sp, letterSpacing = 1.5.sp)
+                Text(translationStatus ?: if (translations.isNotEmpty()) "СИНХРОНИЗИРОВАННЫЙ ТЕКСТ · ПЕРЕВОД GOOGLE" else "СИНХРОНИЗИРОВАННЫЙ ТЕКСТ", color = MutedText, fontSize = 10.sp, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(6.dp))
                 when {
                     lyricsLoading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -1290,6 +1336,10 @@ private fun NowPlayingScreen(
                                 LyricLineView(
                                     line = line,
                                     isActive = index == activeLine,
+                                    isSung = index < activeLine,
+                                    isNext = index > activeLine && line.words.isNotEmpty() &&
+                                        (activeLine + 1 until index).all { timedLines[it].words.isEmpty() },
+                                    translation = translations[line.text],
                                     distance = if (activeLine < 0) index + 1 else abs(index - activeLine),
                                     style = lyricStyle,
                                     positionProvider = { smoothPosition.longValue },

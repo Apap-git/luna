@@ -28,6 +28,14 @@ class AppPreferences(context: Context) {
             .getOrDefault(AccountMode.HYBRID)
         set(value) = save("account", value.name)
 
+    var translationEnabled: Boolean
+        get() = prefs.getBoolean("translation", false)
+        set(value) = save("translation", value)
+
+    var spectrumEnabled: Boolean
+        get() = prefs.getBoolean("spectrum", true)
+        set(value) = save("spectrum", value)
+
     var audioLabEnabled: Boolean
         get() = prefs.getBoolean("audio_lab", true)
         set(value) = save("audio_lab", value)

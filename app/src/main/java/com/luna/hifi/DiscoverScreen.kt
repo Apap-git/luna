@@ -130,13 +130,7 @@ fun DiscoverScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        Text("DISCOVER", color = DiscoverMuted, fontSize = 10.sp, letterSpacing = 2.sp)
-        Spacer(Modifier.height(8.dp))
-        Text("Найди новую музыку", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(14.dp))
-        Text("Открытые каталоги: Jamendo, Audius, ccMixter, Internet Archive и Wikimedia Commons. Дубликаты автоматически объединяются.", color = DiscoverMuted, fontSize = 11.sp, lineHeight = 15.sp)
-        Spacer(Modifier.height(10.dp))
+    Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = state.query,
@@ -199,7 +193,9 @@ fun DiscoverScreen(
                             state.tracks = searchResult.first
                             if (state.tracks.isEmpty()) state.error = (searchResult.second.takeIf { it.isNotEmpty() }?.joinToString(" · ")
                                 ?: "Ничего не найдено. Проверь запрос или попробуй позже.")
-                            else if (searchResult.second.isNotEmpty()) state.error = "Часть источников недоступна: ${searchResult.second.joinToString(" · ")}"
+                            else if (searchResult.second.isNotEmpty()) state.error = "Не ответили: " + searchResult.second.joinToString(", ") {
+                                if ("client_id" in it) "Jamendo (нет client_id)" else it.substringBefore(":")
+                            }
                         } catch (e: Exception) {
                             state.error = e.message ?: "Не удалось загрузить каталог."
                         } finally { state.loading = false }

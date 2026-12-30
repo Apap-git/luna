@@ -32,6 +32,16 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean("translation", false)
         set(value) = save("translation", value)
 
+    // Порядок списка — настройка вида, а не аккаунта: пишем без last_local_change, чтобы не трогать синхронизацию.
+    var librarySort: TrackSort
+        get() = runCatching { TrackSort.valueOf(prefs.getString("library_sort", TrackSort.TITLE.name)!!) }
+            .getOrDefault(TrackSort.TITLE)
+        set(value) = prefs.edit().putString("library_sort", value.name).apply()
+
+    var librarySortDescending: Boolean
+        get() = prefs.getBoolean("library_sort_desc", false)
+        set(value) = prefs.edit().putBoolean("library_sort_desc", value).apply()
+
     var spectrumEnabled: Boolean
         get() = prefs.getBoolean("spectrum", true)
         set(value) = save("spectrum", value)

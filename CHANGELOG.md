@@ -1,5 +1,40 @@
 # LUNA Hi-Fi change log
 
+## 1.0.29 — track menu and a second player page
+
+- The track menu is a LUNA-style bottom sheet with cover, title and lime icons; the button is three dots in a circle.
+- The rename dialog uses the player colours.
+- Swipe the cover left to see “Звук под микроскопом” (decoder format); two lime dots flow with the finger.
+- That card moved out of Audio Lab; the spectrum and equalizer stay there.
+
+## 1.0.28 — sorting and lossless badges
+
+- Sort the library by date added, title, artist, album or length; tap the arrow to reverse. The choice is remembered.
+- Tracks without an artist or album go last when sorting by them.
+- The format is shown only for lossless files (FLAC, WAV, DSD, ALAC, AIFF), as a lime badge.
+
+## 1.0.27 — more room for music
+
+- Lower header: smaller logo, tighter spacing; the tab row sits higher.
+- Explanatory texts removed from the library, Discover, Settings, the equalizer and the lyrics view (Audio Lab is unchanged).
+- A partial catalogue failure in Discover is one short line with the source names.
+- The “перевод Google” attribution moved to the end of the translated lyrics.
+
+## 1.0.26 — lyric colours
+
+- The translation of a sung line keeps the chosen colour instead of turning grey.
+- The next line is no longer pre-tinted: every upcoming line has the same grey.
+- Fixed a brief grey flash on a line right after it was sung.
+- The unsung words of the current line now fade from grey into the pale tint.
+
+## 1.0.25 — MainActivity split into files
+
+No behaviour or look changes: code was only moved.
+- `MainActivity.kt` now holds the activity, `LunaApp` and the permission helpers.
+- Screens: `LibraryScreen.kt`, `NowPlayingScreen.kt`, `EqualizerScreen.kt`, `MiniPlayer.kt`, `PlayerAmbient.kt`.
+- Shared code: `LunaTheme.kt`, `CommonUi.kt`, `PlayerModels.kt`, `ScreenTransitions.kt`.
+- Declarations that are now used across files changed from `private` to `internal`.
+
 ## 1.0.19 — AMOLED black and a lyric colour wheel
 
 AMOLED black (Settings → ЭКРАН)

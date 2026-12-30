@@ -61,7 +61,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // Цвет спетой части слова выбирается пользователем (LyricStyle.colorArgb), неспетая часть того же цвета,
-// но бледная. Остальные строки приглушены серым.
+// но бледная. Спетые строки остаются цветными, всё, что ещё впереди, приглушено серым.
 private const val UNSUNG_ALPHA = 0.4f
 private val IdleColor = Color(0xFF929BA8)
 
@@ -110,8 +110,8 @@ fun rememberSmoothPosition(reportedMs: Long, isPlaying: Boolean): MutableLongSta
  *
  * Все строки рисуются одинаково: слова в переносимом ряду (FlowRow). Различаются только цвет и то, что у активной
  * строки слова заливаются волной. Благодаря этому, когда строка становится активной, перенос слов не меняется
- * и список не прыгает. Активная строка чуть увеличивается (от края, к которому выровнен текст), соседние приглушены,
- * дальние ещё сильнее.
+ * и список не прыгает. Активная строка чуть увеличивается (от края, к которому выровнен текст). Спетые строки
+ * и их перевод остаются выбранного цвета, все будущие одинаково приглушены: следующую заранее не подсвечиваем.
  *
  * Оформление ([style]) меняется плавно: размер, жирность и интервалы перетекают за долю секунды, а смена выравнивания
  * идёт кроссфейдом. Поэтому, пока двигаешь ползунки в панели настроек, текст «живёт», а не прыгает.
@@ -123,9 +123,7 @@ fun LyricLineView(
     line: TimedLine,
     isActive: Boolean,
     isSung: Boolean,
-    isNext: Boolean,
     translation: String? = null,
-    distance: Int,
     style: LyricStyle,
     positionProvider: () -> Long,
     onClick: () -> Unit,
@@ -137,11 +135,7 @@ fun LyricLineView(
         label = "lyricScale"
     )
     val lineAlpha by animateFloatAsState(
-        targetValue = when {
-            isActive || isSung || isNext -> 1f
-            distance == 1 -> 0.75f
-            else -> 0.55f
-        },
+        targetValue = if (isActive || isSung) 1f else 0.55f,
         animationSpec = tween(durationMillis = 300),
         label = "lyricAlpha"
     )
@@ -152,14 +146,21 @@ fun LyricLineView(
     // Цвет перетекает, пока крутишь колесо выбора.
     val animatedColor by animateColorAsState(Color(style.colorArgb), tween(durationMillis = 150), label = "lyricColor")
 
-    // Спетое — полным цветом, следующая строка — бледным оттенком, дальние — серые.
+    // Спетая и текущая строки — цветом, будущие — серые. У текущей слова рисует LyricWordFill, но restColor
+    // у неё уже цветной: поэтому только что спетая строка не мигает серым.
     val restColor by animateColorAsState(
-        when {
-            isSung -> Color(style.colorArgb)
-            isNext -> Color(style.colorArgb).copy(alpha = UNSUNG_ALPHA)
-            else -> IdleColor
-        },
+        if (isActive || isSung) Color(style.colorArgb) else IdleColor,
         tween(durationMillis = 250), label = "lyricRest"
+    )
+    // Ещё не спетые слова текущей строки: из серого плавно в бледный оттенок выбранного цвета.
+    val unsungColor by animateColorAsState(
+        if (isActive) Color(style.colorArgb).copy(alpha = UNSUNG_ALPHA) else IdleColor,
+        tween(durationMillis = 200), label = "lyricUnsung"
+    )
+    // Перевод окрашивается, когда строку начали петь, и остаётся окрашенным после.
+    val translationColor by animateColorAsState(
+        if (isActive || isSung) Color(style.colorArgb).copy(alpha = 0.8f) else IdleColor,
+        tween(durationMillis = 250), label = "lyricTranslation"
     )
 
     val pivotX = when (style.align) {
@@ -184,7 +185,7 @@ fun LyricLineView(
         if (!translation.isNullOrBlank()) {
             Text(
                 text = translation,
-                color = if (isActive) Color(style.colorArgb).copy(alpha = 0.8f) else IdleColor,
+                color = translationColor,
                 fontSize = (animatedSize * 0.62f).sp,
                 textAlign = style.align.toTextAlign(),
                 modifier = Modifier.fillMaxWidth()
@@ -200,6 +201,7 @@ fun LyricLineView(
                 line = line,
                 isActive = isActive,
                 restColor = restColor,
+                unsungColor = unsungColor,
                 positionProvider = positionProvider,
                 align = align,
                 fontSize = animatedSize.sp,
@@ -229,6 +231,7 @@ private fun LyricLineContent(
     line: TimedLine,
     isActive: Boolean,
     restColor: Color,
+    unsungColor: Color,
     positionProvider: () -> Long,
     align: LyricAlign,
     fontSize: TextUnit,
@@ -241,7 +244,7 @@ private fun LyricLineContent(
         // Проигрыш или строка без слов.
         Text(
             text = line.text.ifBlank { "♪" },
-            color = if (isActive) color else restColor,
+            color = restColor,
             fontSize = fontSize,
             fontWeight = fontWeight,
             letterSpacing = letterSpacing,
@@ -265,7 +268,8 @@ private fun LyricLineContent(
                         fontWeight = fontWeight,
                         letterSpacing = letterSpacing,
                         lineHeight = lineHeight,
-                        color = color
+                        color = color,
+                        unsungColor = unsungColor
                     )
                 } else {
                     Text(
@@ -294,12 +298,13 @@ private fun LyricWordFill(
     fontWeight: FontWeight,
     letterSpacing: TextUnit,
     lineHeight: TextUnit,
-    color: Color
+    color: Color,
+    unsungColor: Color
 ) {
     Box {
         Text(
             text = word.text,
-            color = color.copy(alpha = UNSUNG_ALPHA),
+            color = unsungColor,
             fontSize = fontSize,
             fontWeight = fontWeight,
             letterSpacing = letterSpacing,

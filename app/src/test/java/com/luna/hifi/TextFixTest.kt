@@ -16,5 +16,8 @@ class TextFixTest {
     @Test fun formats() {
         assertEquals("FLAC", formatLabel("audio/x-flac"))
         assertEquals("MP3", formatLabel("audio/mpeg"))
+        assertEquals("DSD", formatLabel("audio/x-dsf"))
+        org.junit.Assert.assertTrue(isLosslessFormat(formatLabel("audio/x-wav")))
+        org.junit.Assert.assertFalse(isLosslessFormat(formatLabel("audio/mpeg")))
     }
 }

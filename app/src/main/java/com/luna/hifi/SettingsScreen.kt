@@ -85,17 +85,14 @@ fun SettingsScreen(context: android.content.Context) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(SettingsBg).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+        Modifier.fillMaxSize().background(SettingsBg).verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("SETTINGS", color = SettingsMuted, fontSize = 10.sp, letterSpacing = 2.sp)
-        Text("Настроим LUNA под тебя", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
 
         SettingsCard {
             Text("ЭКРАН", color = SettingsMuted, fontSize = 10.sp, letterSpacing = 1.3.sp)
             SourceSwitch(
                 "Глубокий чёрный (AMOLED)",
-                "Чистый чёрный фон: пиксели на нём выключены. Цветное свечение в плеере тоже гаснет.",
                 LunaPalette.amoled
             ) {
                 LunaPalette.amoled = it
@@ -105,7 +102,6 @@ fun SettingsScreen(context: android.content.Context) {
 
         SettingsCard {
             Text("КАЧЕСТВО ЗВУКА", color = SettingsMuted, fontSize = 10.sp, letterSpacing = 1.3.sp)
-            Text("Как выбирать формат при воспроизведении", color = Color.White, fontSize = 13.sp)
             listOf(
                 AppPreferences.Quality.ASK_EACH_TIME to "Спрашивать каждый раз",
                 AppPreferences.Quality.FLAC_WHEN_AVAILABLE to "FLAC, когда доступен",
@@ -120,25 +116,23 @@ fun SettingsScreen(context: android.content.Context) {
                     )
                 ) { Text(label) }
             }
-            Text("LUNA не превращает MP3 в FLAC: формат отображается только тогда, когда его реально отдаёт источник.", color = SettingsMuted, fontSize = 11.sp, lineHeight = 15.sp)
         }
 
         SettingsCard {
             Text("ИСТОЧНИКИ МУЗЫКИ", color = SettingsMuted, fontSize = 10.sp, letterSpacing = 1.3.sp)
-            Text("Включены все подключённые каталоги. Это не означает буквально весь интернет: каждый сайт требует собственного API и разрешений.", color = SettingsMuted, fontSize = 11.sp, lineHeight = 15.sp)
-            SourceSwitch("Jamendo", "Независимые исполнители; использует встроенный ключ или свой client_id", includeJamendo) {
+            SourceSwitch("Jamendo", includeJamendo) {
                 includeJamendo = it; preferences.includeJamendo = it
             }
-            SourceSwitch("Audius", "Открытая музыкальная платформа без ключа API", includeAudius) {
+            SourceSwitch("Audius", includeAudius) {
                 includeAudius = it; preferences.includeAudius = it
             }
-            SourceSwitch("ccMixter", "Ремиксы и треки под лицензией Creative Commons", includeCcMixter) {
+            SourceSwitch("ccMixter", includeCcMixter) {
                 includeCcMixter = it; preferences.includeCcMixter = it
             }
-            SourceSwitch("Internet Archive", "Архивные записи с заявленной CC / Public Domain лицензией", includeArchive) {
+            SourceSwitch("Internet Archive", includeArchive) {
                 includeArchive = it; preferences.includeInternetArchive = it
             }
-            SourceSwitch("Wikimedia Commons", "Аудиофайлы с распознанной открытой лицензией", includeWikimedia) {
+            SourceSwitch("Wikimedia Commons", includeWikimedia) {
                 includeWikimedia = it; preferences.includeWikimedia = it
             }
             OutlinedTextField(
@@ -152,7 +146,6 @@ fun SettingsScreen(context: android.content.Context) {
 
         SettingsCard {
             Text("АККАУНТ", color = SettingsMuted, fontSize = 10.sp, letterSpacing = 1.3.sp)
-            Text("Гибридный режим · локально + облако", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(
                 value = profileName,
                 onValueChange = { profileName = it; preferences.localProfileName = it },
@@ -239,7 +232,6 @@ fun SettingsScreen(context: android.content.Context) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text("ВЫЙТИ ИЗ ОБЛАКА") }
             cloudMessage?.let { Text(it, color = SettingsMuted, fontSize = 11.sp, lineHeight = 15.sp) }
-            Text("Токены сессии шифруются ключом Android Keystore. Синхронизируются настройки профиля, качество и источники; аудиофайлы и история прослушивания не загружаются. Для включения таблицы выполни SQL из файла backend/supabase_schema.sql в Supabase SQL Editor.", color = SettingsMuted, fontSize = 11.sp, lineHeight = 16.sp)
         }
 
         SettingsCard {
@@ -247,7 +239,6 @@ fun SettingsScreen(context: android.content.Context) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text("Включить Audio Lab", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Эквалайзер, спектр и параметры потока", color = SettingsMuted, fontSize = 11.sp)
                 }
                 Switch(checked = audioLabEnabled, onCheckedChange = {
                     audioLabEnabled = it; preferences.audioLabEnabled = it
@@ -267,11 +258,10 @@ private fun SettingsCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SourceSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SourceSwitch(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
             Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = SettingsMuted, fontSize = 10.sp, lineHeight = 13.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange)
     }

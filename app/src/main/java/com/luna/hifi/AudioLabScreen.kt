@@ -68,7 +68,7 @@ private val LabMuted = Color(0xFF929BA8)
 private const val SPECTRUM_AS_DOTS = true
 
 @Composable
-fun AudioLabScreen(audioSessionId: Int, formatInfo: AudioFormatInfo) {
+fun AudioLabScreen(audioSessionId: Int) {
     val context = LocalContext.current
     var visualizerAllowed by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -151,19 +151,6 @@ fun AudioLabScreen(audioSessionId: Int, formatInfo: AudioFormatInfo) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("AUDIO LAB", color = LabMuted, fontSize = 10.sp, letterSpacing = 2.sp)
-        Text("Звук под микроскопом", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-
-        Column(Modifier.fillMaxWidth().background(LabPanel, RoundedCornerShape(18.dp)).padding(14.dp)) {
-            Text("ПОТОК ДЕКОДЕРА", color = LabMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
-            Spacer(Modifier.height(10.dp))
-            InfoRow("Формат", formatInfo.mimeType)
-            InfoRow("Кодек", formatInfo.codecs)
-            InfoRow("Частота дискретизации", formatInfo.sampleRateLabel)
-            InfoRow("Каналы", formatInfo.channelsLabel)
-            InfoRow("Битрейт", formatInfo.bitrateLabel)
-            Text("Это формат, полученный декодером из файла/потока. Он не подтверждает бит-perfect вывод: Android, Bluetooth, DSP и ЦАП могут изменить сигнал.", color = LabMuted, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 8.dp))
-        }
-
         // Без рамки и поверх соседей, чтобы точки облака свободно разлетались.
         Column(Modifier.fillMaxWidth().zIndex(1f).padding(vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
@@ -211,14 +198,6 @@ fun AudioLabScreen(audioSessionId: Int, formatInfo: AudioFormatInfo) {
 
         EqualizerPanel(equalizer)
         Spacer(Modifier.height(24.dp))
-    }
-}
-
-@Composable
-private fun InfoRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = LabMuted, fontSize = 11.sp)
-        Text(value, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

@@ -77,12 +77,11 @@ There is also a GitHub Actions workflow at `.github/workflows/android-debug.yml`
 
 ## Validation status
 
-- All Android XML resources parse successfully.
-- Source configuration uses Android Gradle Plugin 8.11.1 with Gradle 8.13, compile/target SDK 36 and JDK 17+.
-- The Activity Compose dependency is pinned to stable 1.13.0; 1.14.0 was still an alpha line in the official release table when this revision was checked.
-- The OpenLicensePolicy allow-list was executed independently with Kotlin: permissive CC / public-domain URLs passed, NC / ND and unknown URLs were rejected.
-- Six LRC parser tests and four licence-policy tests are included in the source tree. The LRC parser and licence policy were compiled with kotlinc 2.2.20 and their assertions executed on the JVM in this revision; the latter also verifies extraction of Wikimedia's HTML-wrapped `LicenseUrl` href and rejects unknown licence versions.
-- A full Gradle/Android build and device test have **not** been completed (1.0.2 included). Android-dependent files were only checked for syntax, not type-checked, because the Android SDK is unavailable. The Android SDK is not installed, and `./gradlew assembleDebug` could not download Gradle 8.13 because DNS resolution for `services.gradle.org` failed. The included bootstrap script does not need a Gradle wrapper JAR. This archive is source code, not a tested APK.
+- Source configuration: Android Gradle Plugin 8.11.1, Gradle 8.13, Kotlin 2.2.20, compile/target SDK 36, JDK 17+.
+- The Activity Compose dependency is pinned to 1.11.0.
+- Full builds (unit tests, lint, debug APK) run in GitHub Actions; 1.0.24 was built there.
+- Unit tests cover the pure logic: LRC parser, lyric timing and style, lyricsfile, track-name fixes, colour maths and the licence policy.
+- Without an Android SDK, Android-dependent files can only be checked partially, so the Actions run is the final verdict for each new version.
 
 ## API references
 

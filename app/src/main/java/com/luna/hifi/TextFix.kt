@@ -15,8 +15,12 @@ fun formatLabel(mime: String?): String =
         "mpeg" -> "MP3"
         "mp4", "mp4a-latm" -> "M4A"
         "vnd.wave", "wave" -> "WAV"
+        "dsf", "dff", "dsd" -> "DSD"
         else -> sub.uppercase()
     }
+
+/** Форматы без потерь: только их стоит отмечать значком в списке. */
+fun isLosslessFormat(label: String): Boolean = label in setOf("FLAC", "WAV", "DSD", "ALAC", "AIFF")
 
 /** Переводим только строки, где кириллицы меньше половины букв. */
 fun needsTranslation(line: String): Boolean {

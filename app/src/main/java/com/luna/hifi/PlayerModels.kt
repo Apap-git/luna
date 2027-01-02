@@ -86,9 +86,7 @@ internal fun queryAudioTracks(context: Context): List<AudioTrack> {
         }
     }
 
-    return result.map {
-        it.copy(title = TrackNames.title(context, it.uri) ?: it.title, artist = TrackNames.artist(context, it.uri) ?: it.artist)
-    }
+    return result.map { AutoTags.apply(context, it) }
 }
 
 internal fun AudioTrack.toMediaItem(): MediaItem {

@@ -1,5 +1,14 @@
 # LUNA Hi-Fi change log
 
+## 1.0.33 — Jamendo and AcoustID credentials
+
+- Fixed the Jamendo tracks API filter parameter (`type`, not `track_type`) so single tracks can be included alongside album tracks.
+- Added the personal AcoustID User Key field to Settings. It is encrypted locally with Android Keystore and excluded from Android backup and cloud settings sync.
+- AcoustID lookup now sends the application and user keys in the documented HTTP headers, rather than exposing them in the request URL. User keys have been required for lookups since 1 January 2027.
+- Sound recognition now runs as the final fallback whenever catalogue matching does not produce a confident result, rather than only when local tags look garbled.
+- Added a retry button for the automatic title / cover queue after credentials are entered.
+- The AcoustID application key remains a build-time `ACOUSTID_API_KEY` setting; Jamendo `client_id` can be entered in Settings or supplied to the build.
+
 ## 1.0.29 — track menu and a second player page
 
 - The track menu is a LUNA-style bottom sheet with cover, title and lime icons; the button is three dots in a circle.

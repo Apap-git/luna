@@ -33,6 +33,7 @@ jobs:
       - name: Run unit tests, lint and assemble debug APK
         env:
           JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
+          ACOUSTID_API_KEY: ${{ secrets.ACOUSTID_API_KEY }}
         run: gradle testDebugUnitTest lintDebug assembleDebug
 
       - name: Upload APK

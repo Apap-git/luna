@@ -12,12 +12,13 @@ android {
         applicationId = "com.luna.hifi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.0.29"
+        versionCode = 17
+        versionName = "1.0.33"
 
         val jamendoClientId = (System.getenv("JAMENDO_CLIENT_ID")?.takeIf { it.isNotBlank() }
             ?: project.findProperty("jamendo.clientId")?.toString()
             ?: "").trim().replace("\"", "\\\"")
+        buildConfigField("String", "ACOUSTID_API_KEY", "\"${System.getenv("ACOUSTID_API_KEY").orEmpty().trim()}\"")
         buildConfigField("String", "JAMENDO_CLIENT_ID", "\"$jamendoClientId\"")
     }
 

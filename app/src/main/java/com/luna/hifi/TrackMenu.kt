@@ -15,6 +15,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -135,6 +137,10 @@ fun TrackMenu(uri: Uri, title: String, artist: String, artworkUri: Uri?) {
                 }
                 Spacer(Modifier.height(12.dp))
                 MenuAction(Icons.Filled.Edit, "Переименовать") { closeThen { renaming = true } }
+                MenuAction(Icons.Filled.Search, "Найти обложку") { closeThen { AutoTags.findCover(context, uri, title, artist) } }
+                if (AutoTags.canRevert(context, uri)) {
+                    MenuAction(Icons.Filled.Refresh, "Вернуть как было") { closeThen { AutoTags.revert(context, uri.toString()) } }
+                }
                 MenuAction(Icons.Filled.Share, "Поделиться") { closeThen { share(context, uri) } }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     MenuAction(Icons.Filled.Delete, "Удалить файл", Danger) {

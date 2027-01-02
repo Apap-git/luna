@@ -89,6 +89,8 @@ fun SettingsScreen(context: android.content.Context) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
 
+        SettingsCard { AutoTagsBlock() }
+
         SettingsCard {
             Text("ЭКРАН", color = SettingsMuted, fontSize = 10.sp, letterSpacing = 1.3.sp)
             SourceSwitch(
@@ -139,7 +141,8 @@ fun SettingsScreen(context: android.content.Context) {
                 value = jamendoClientId,
                 onValueChange = { jamendoClientId = it; preferences.customJamendoClientId = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Свой Jamendo client_id (необязательно)") },
+                label = { Text("Jamendo client_id") },
+                supportingText = { Text("Получается в кабинете разработчика Jamendo. Можно оставить пустым, если он встроен в сборку.") },
                 singleLine = true
             )
         }

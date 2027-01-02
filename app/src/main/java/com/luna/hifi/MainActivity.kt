@@ -53,6 +53,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -166,7 +168,15 @@ private fun LunaApp(context: Context, controller: MediaController?) {
     LaunchedEffect(hasPermission) {
         if (hasPermission) {
             tracks = withContext(Dispatchers.IO) { queryAudioTracks(context) }
+            AutoTags.start(context, tracks)
         }
+    }
+
+    // Авто-названия применяем, только когда список не крутят: иначе строки прыгают под пальцем.
+    LaunchedEffect(AutoTags.version) {
+        if (AutoTags.version == 0) return@LaunchedEffect
+        snapshotFlow { libraryListState.isScrollInProgress }.first { !it }
+        LibraryRevision.value++
     }
 
     // После переименования и удаления обновляем список и очередь плеера.
@@ -183,7 +193,7 @@ private fun LunaApp(context: Context, controller: MediaController?) {
                 continue
             }
             val track = byId[item.mediaId] ?: continue
-            if (track.title != item.mediaMetadata.title?.toString() || track.artist != item.mediaMetadata.artist?.toString()) {
+            if (track.title != item.mediaMetadata.title?.toString() || track.artist != item.mediaMetadata.artist?.toString() || track.artworkUri != item.mediaMetadata.artworkUri) {
                 player.replaceMediaItem(index, track.toMediaItem())
             }
         }
@@ -193,6 +203,7 @@ private fun LunaApp(context: Context, controller: MediaController?) {
         if (controller != null) {
             while (isActive) {
                 snapshot = controller.toSnapshot()
+                AutoTags.current = controller.currentMediaItem?.mediaId
                 audioSessionId = context.getSharedPreferences("luna_audio", Context.MODE_PRIVATE)
                     .getInt("audio_session_id", 0)
                 audioFormatInfo = AudioFormatInfo.load(context)

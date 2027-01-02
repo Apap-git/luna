@@ -94,7 +94,7 @@ class JamendoCatalogSource(
         val encodedClient = URLEncoder.encode(clientId, "UTF-8")
         val endpoint = "https://api.jamendo.com/v3.0/tracks/?client_id=$encodedClient&format=json" +
             "&limit=30&search=$encodedQuery&audioformat=$format&audiodlformat=$format&include=licenses" +
-            "&track_type=single+albumtrack"
+            "&type=single+albumtrack"
         val root = JSONObject(httpGet(endpoint))
         val results = root.optJSONArray("results") ?: return emptyList()
         return buildList {
@@ -182,7 +182,7 @@ class JamendoArtistRepository(
             requestedFormats.map { format ->
                 async(Dispatchers.IO) {
                     format to runCatching {
-                        JSONObject(httpGet("https://api.jamendo.com/v3.0/artists/tracks/?${client}id=${URLEncoder.encode(artistId, "UTF-8")}&limit=50&audioformat=$format&audiodlformat=$format&track_type=single+albumtrack"))
+                        JSONObject(httpGet("https://api.jamendo.com/v3.0/artists/tracks/?${client}id=${URLEncoder.encode(artistId, "UTF-8")}&limit=50&audioformat=$format&audiodlformat=$format&type=single+albumtrack"))
                             .optJSONArray("results")
                     }
                 }

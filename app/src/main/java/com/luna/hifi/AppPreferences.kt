@@ -7,7 +7,6 @@ class AppPreferences(context: Context) {
     enum class Quality { ASK_EACH_TIME, FLAC_WHEN_AVAILABLE, SOURCE_BEST_AVAILABLE }
     enum class AccountMode { LOCAL_ONLY, CLOUD_SYNC, HYBRID }
 
-    private val prefsContext = context.applicationContext
     private val prefs = context.getSharedPreferences("luna_preferences", Context.MODE_PRIVATE).also {
         if (!it.contains("account")) it.edit().putString("account", AccountMode.HYBRID.name).apply()
     }
@@ -60,11 +59,6 @@ class AppPreferences(context: Context) {
     var jamendoClientId: String
         get() = customJamendoClientId.ifBlank { BuildConfig.JAMENDO_CLIENT_ID }
         set(value) { customJamendoClientId = value }
-
-    /** Personal AcoustID user key; encrypted locally with Android Keystore and never cloud-synced. */
-    var acoustIdUserKey: String
-        get() = SecureLocalSecret.read(prefsContext, "acoustid_user_key")
-        set(value) = SecureLocalSecret.write(prefsContext, "acoustid_user_key", value)
 
     /** Глубокий чёрный фон для AMOLED-экранов. Только этот телефон, в облако не уходит. */
     var amoledBlack: Boolean

@@ -141,8 +141,7 @@ fun SettingsScreen(context: android.content.Context) {
                 value = jamendoClientId,
                 onValueChange = { jamendoClientId = it; preferences.customJamendoClientId = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Jamendo client_id") },
-                supportingText = { Text("Получается в кабинете разработчика Jamendo. Можно оставить пустым, если он встроен в сборку.") },
+                label = { Text("Свой Jamendo client_id (необязательно)") },
                 singleLine = true
             )
         }

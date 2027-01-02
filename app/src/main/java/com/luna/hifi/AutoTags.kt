@@ -5,7 +5,6 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -15,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +42,6 @@ object AutoTags {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
     private var queued = emptyList<String>()
-    @Volatile private var lastTracks = emptyList<AudioTrack>()
     private var lastItunes = 0L
 
     private fun prefs(c: Context) = c.getSharedPreferences("auto_tags", Context.MODE_PRIVATE)
@@ -64,17 +61,15 @@ object AutoTags {
     }
 
     internal fun start(c: Context, tracks: List<AudioTrack>) {
-        lastTracks = tracks
         if (job?.isActive == true) return
         val app = c.applicationContext
         queued = tracks.map { it.uri.toString() }
         job = scope.launch {
             delay(2_000)
-            val acoustIdReady = BuildConfig.ACOUSTID_API_KEY.isNotBlank() && AppPreferences(app).acoustIdUserKey.isNotBlank()
             val pending = tracks.filterTo(mutableListOf()) {
                 val r = record(app, it.uri.toString())
-                // When both AcoustID keys become available, retry tracks that were not fingerprinted yet.
-                r == null || (acoustIdReady && !r.has("f") && r.optString("s") in listOf("none", "ask"))
+                // Появился ключ: ненайденное и сомнительное переслушиваем один раз.
+                r == null || (BuildConfig.ACOUSTID_API_KEY.isNotEmpty() && !r.has("f") && r.optString("s") in listOf("none", "ask"))
             }
             var errors = 0
             var unseen = 0
@@ -96,13 +91,6 @@ object AutoTags {
         }
     }
 
-    fun retry(c: Context) {
-        val tracks = lastTracks
-        job?.cancel()
-        job = null
-        start(c.applicationContext, tracks)
-    }
-
     private suspend fun process(c: Context, track: AudioTrack): Boolean {
         val key = track.uri.toString()
         val messy = TrackNames.title(c, track.uri) == null && TrackMatch.isMessy(track.artist, track.title)
@@ -119,11 +107,9 @@ object AutoTags {
         } else if (messy && title != track.title) {
             r.put("s", "ask").put("a", artist).put("t", title).put("o", old)
         }
-        val acoustIdUserKey = AppPreferences(c).acoustIdUserKey
-        if (BuildConfig.ACOUSTID_API_KEY.isNotBlank() && acoustIdUserKey.isNotBlank()) {
+        if (BuildConfig.ACOUSTID_API_KEY.isNotEmpty()) {
             r.put("f", 1)
-            // Sound recognition is the final fallback after catalogue matching, not only for garbled tags.
-            val heard = if (found?.second != Match.SURE) recognize(c, track, acoustIdUserKey) else null
+            val heard = if (messy && found?.second != Match.SURE) recognize(c, track) else null
             if (heard != null) {
                 r.put("a", TrackMatch.keepScript(artist, heard.first)).put("t", TrackMatch.keepScript(title, heard.second))
                 if (TrackMatch.sameVersion(title, heard.second)) {
@@ -139,19 +125,14 @@ object AutoTags {
     }
 
     /** AcoustID: (артист, название), только при уверенности от 0.9. */
-    private fun recognize(c: Context, track: AudioTrack, userKey: String): Pair<String, String>? {
+    private fun recognize(c: Context, track: AudioTrack): Pair<String, String>? {
         val print = runCatching {
             decodeMono(c, track.uri)?.let { (pcm, rate) -> Chromaprint.raw(Chromaprint.resample(pcm, rate)) }
         }.getOrNull()
         if (print == null || print.isEmpty()) return null
-        val fingerprint = URLEncoder.encode(Chromaprint.compress(print), "UTF-8")
-        val address = "https://api.acoustid.org/v2/lookup?meta=recordings" +
-            "&duration=${track.durationMs / 1000}&fingerprint=$fingerprint"
-        // AcoustID recommends headers so keys do not end up in URL, proxy and server logs.
-        val json = JSONObject(String(bytes(address, mapOf(
-            "Acoustid-App-Key" to BuildConfig.ACOUSTID_API_KEY.trim(),
-            "Acoustid-User-Key" to userKey.trim()
-        ))))
+        val key = URLEncoder.encode(BuildConfig.ACOUSTID_API_KEY, "UTF-8")
+        val json = JSONObject(String(bytes("https://api.acoustid.org/v2/lookup?client=$key&meta=recordings" +
+            "&duration=${track.durationMs / 1000}&fingerprint=${Chromaprint.compress(print)}")))
         if (json.optString("status") != "ok") throw IOException("AcoustID")
         val results = json.getJSONArray("results")
         for (i in 0 until results.length()) {
@@ -194,11 +175,10 @@ object AutoTags {
     private fun candidates(a: JSONArray, map: (JSONObject) -> Candidate): List<Candidate> =
         (0 until a.length()).mapNotNull { runCatching { map(a.getJSONObject(it)) }.getOrNull() }
 
-    private fun bytes(address: String, headers: Map<String, String> = emptyMap()): ByteArray {
+    private fun bytes(address: String): ByteArray {
         val connection = URL(address).openConnection() as HttpURLConnection
         connection.connectTimeout = 10_000
         connection.readTimeout = 15_000
-        headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
         try {
             if (connection.responseCode !in 200..299) throw IOException("HTTP ${connection.responseCode}")
             return connection.inputStream.use { it.readBytes() }
@@ -287,33 +267,10 @@ object AutoTags {
 @Composable
 fun AutoTagsBlock() {
     val context = LocalContext.current
-    val preferences = remember { AppPreferences(context) }
     val asks = remember(AutoTags.version) { AutoTags.asks(context) }
-    var userKey by remember { mutableStateOf(preferences.acoustIdUserKey) }
     var sure by remember { mutableStateOf(false) }
     Text("НАЗВАНИЯ И ОБЛОЖКИ", color = MutedText, fontSize = 10.sp, letterSpacing = 1.3.sp)
-    Text(
-        when {
-            BuildConfig.ACOUSTID_API_KEY.isBlank() -> "Распознавание по звуку: отсутствует ключ приложения"
-            userKey.isBlank() -> "Распознавание по звуку: добавь личный AcoustID User Key"
-            else -> "Распознавание по звуку: оба ключа настроены"
-        },
-        color = MutedText,
-        fontSize = 13.sp
-    )
-    OutlinedTextField(
-        value = userKey,
-        onValueChange = { userKey = it; preferences.acoustIdUserKey = it },
-        modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-        label = { Text("Личный AcoustID User API key") },
-        supportingText = { Text("Ключ пользователя с acoustid.org. Сохраняется зашифрованным на этом телефоне.") },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation()
-    )
-    TextButton(
-        onClick = { AutoTags.retry(context) },
-        enabled = BuildConfig.ACOUSTID_API_KEY.isNotBlank() && userKey.isNotBlank()
-    ) { Text("Повторить поиск по звуку", color = Accent) }
+    Text(if (BuildConfig.ACOUSTID_API_KEY.isEmpty()) "Распознавание по звуку: нет ключа" else "Распознавание по звуку: включено", color = MutedText, fontSize = 13.sp)
     if (asks.isNotEmpty()) Text("Проверь сомнительные: ${asks.size}", color = MainText, fontSize = 13.sp)
     asks.take(20).forEach { (key, r) ->
         Text("${r.optString("o")}\n→ ${r.optString("a")} — ${r.optString("t")}", color = MainText, fontSize = 13.sp)

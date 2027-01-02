@@ -19,8 +19,7 @@ Native Android music player written in Kotlin, using Jetpack Compose and Android
 
 ### Open music discovery
 - Adapter interface `MusicCatalogSource` for extending the catalogue without rewriting the screen.
-- Jamendo search and in-app streaming. Requires a Jamendo `client_id`, entered in Settings and stored locally, or injected at build time as `JAMENDO_CLIENT_ID`.
-- Optional AcoustID recognition fallback: requires the developer application key (`ACOUSTID_API_KEY`) at build time and each user's personal AcoustID User Key in Settings. The user key is encrypted locally with Android Keystore and is not included in cloud settings sync.
+- Jamendo search and in-app streaming. Requires a Jamendo `client_id`, entered in Settings and stored locally.
 - Jamendo format negotiation: FLAC, OGG and MP3 VBR are requested separately and merged by track ID. The selected policy determines whether LUNA asks for a format or automatically prefers the best available variant.
 - Internet Archive and Wikimedia Commons results are filtered through a conservative licence allow-list: CC BY, CC BY-SA, CC0 and the Creative Commons Public Domain Mark. CC licences with NC or ND restrictions are rejected. The licence URL is shown. Catalogue metadata is user-supplied and this filter is a technical safeguard, not a legal guarantee; review each item before reuse.
 - Wikimedia Commons audio search, filtered to explicit CC BY, CC BY-SA, CC0 or public-domain metadata. Author/attribution and licence URL are shown.
@@ -45,7 +44,7 @@ Native Android music player written in Kotlin, using Jetpack Compose and Android
 
 ### Account / settings
 - Hybrid account mode selected by default.
-- Local profile name, quality policy, source enable/disable switches and Jamendo client ID are persisted using app preferences. The personal AcoustID User Key is stored separately as encrypted local data and is not synced.
+- Local profile name, quality policy, source enable/disable switches and Jamendo client ID are persisted using app preferences.
 - Supabase Auth supports account creation, sign-in, refresh-token renewal and sign-out.
 - Session tokens are encrypted with an AES/GCM key held by Android Keystore. The app stores only the public/publishable project key, not the Supabase `service_role` key.
 - Cloud sync currently covers the profile name, quality policy, Audio Lab setting and catalogue switches. A timestamp-based last-write-wins rule resolves simple settings conflicts.
@@ -83,18 +82,6 @@ There is also a GitHub Actions workflow at `.github/workflows/android-debug.yml`
 - Full builds (unit tests, lint, debug APK) run in GitHub Actions; 1.0.24 was built there.
 - Unit tests cover the pure logic: LRC parser, lyric timing and style, lyricsfile, track-name fixes, colour maths and the licence policy.
 - Without an Android SDK, Android-dependent files can only be checked partially, so the Actions run is the final verdict for each new version.
-
-
-### API key setup for Jamendo and sound recognition
-
-1. **Jamendo:** create an account at https://devportal.jamendo.com/, create an application and copy its `client_id`. The default read-only plan is enough for catalogue search. Enter it in LUNA under Settings → Music Sources → “Свой Jamendo client_id”. Alternatively, add a GitHub Actions repository secret named `JAMENDO_CLIENT_ID` to embed the ID at build time. The ID is still visible inside the distributed APK, so it is an application identifier, not a password.
-2. **AcoustID application key:** register your LUNA application at https://acoustid.org/ and add its application key as a GitHub Actions repository secret named `ACOUSTID_API_KEY`. The workflow already passes this secret to Gradle. For local builds, provide the same name as an environment variable before running `gradle assembleDebug`.
-3. **AcoustID personal user key:** sign in at https://acoustid.org/, open your API key page at https://acoustid.org/api-key, copy your personal key and paste it into Settings → “Личный AcoustID User API key” in LUNA. Do not put this user key in GitHub, source code, `build.gradle.kts` or the APK. From 1 January 2027, AcoustID requires this user key on lookup requests.
-4. After entering the user key, tap “Повторить поиск по звуку”. LUNA first tries its catalogue metadata sources; if they do not produce a confident match, it generates a Chromaprint fingerprint and asks AcoustID. Low-confidence results are not silently applied.
-
-The public AcoustID service is documented as non-commercial; confirm its terms before using it in a commercial release. It also asks applications to stay within roughly three requests per second per user.
-
-In GitHub, add repository secrets from the repository page: **Settings → Secrets and variables → Actions → New repository secret**. Add `ACOUSTID_API_KEY`; add `JAMENDO_CLIENT_ID` only if you want to embed that ID in the APK rather than enter it on the phone.
 
 ## API references
 

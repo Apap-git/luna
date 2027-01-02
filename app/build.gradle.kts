@@ -12,8 +12,8 @@ android {
         applicationId = "com.luna.hifi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.0.33"
+        versionCode = 16
+        versionName = "1.0.32"
 
         val jamendoClientId = (System.getenv("JAMENDO_CLIENT_ID")?.takeIf { it.isNotBlank() }
             ?: project.findProperty("jamendo.clientId")?.toString()
